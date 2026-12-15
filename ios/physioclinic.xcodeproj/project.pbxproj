@@ -12,6 +12,11 @@
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EE2CA45674006654EF /* SceneDelegate.swift */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		9AC06CA17C324885A0103DFD /* Zoho Puvi Bold Italic.otf in Resources */ = {isa = PBXBuildFile; fileRef = 05493A582A424BF292E9EC2E /* Zoho Puvi Bold Italic.otf */; };
+		261937FF93A74370B508C48F /* Zoho Puvi Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 32DB462B2D614E8CA2FFD676 /* Zoho Puvi Bold.otf */; };
+		FAF3D4F2C7D444B791E9F778 /* Zoho Puvi Regular Italic.otf in Resources */ = {isa = PBXBuildFile; fileRef = 780B9510AD2C49DB9D031020 /* Zoho Puvi Regular Italic.otf */; };
+		F3ABC262185844F38FE1D5E6 /* Zoho Puvi Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = 78F0A8D9AA5D4D79A3C4231C /* Zoho Puvi Regular.otf */; };
+		F83ED2ADB595465EA644F62A /* Zoho Puvi Semibold Italic.otf in Resources */ = {isa = PBXBuildFile; fileRef = DBF44A4FC8EA4A3ABEAAEA1A /* Zoho Puvi Semibold Italic.otf */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,6 +31,11 @@
 		761780EE2CA45674006654EF /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = physioclinic/SceneDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = physioclinic/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		05493A582A424BF292E9EC2E /* Zoho Puvi Bold Italic.otf */ = {isa = PBXFileReference; name = "Zoho Puvi Bold Italic.otf"; path = "../src/assets/fonts/Zoho Puvi Bold Italic.otf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		32DB462B2D614E8CA2FFD676 /* Zoho Puvi Bold.otf */ = {isa = PBXFileReference; name = "Zoho Puvi Bold.otf"; path = "../src/assets/fonts/Zoho Puvi Bold.otf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		780B9510AD2C49DB9D031020 /* Zoho Puvi Regular Italic.otf */ = {isa = PBXFileReference; name = "Zoho Puvi Regular Italic.otf"; path = "../src/assets/fonts/Zoho Puvi Regular Italic.otf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		78F0A8D9AA5D4D79A3C4231C /* Zoho Puvi Regular.otf */ = {isa = PBXFileReference; name = "Zoho Puvi Regular.otf"; path = "../src/assets/fonts/Zoho Puvi Regular.otf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
+		DBF44A4FC8EA4A3ABEAAEA1A /* Zoho Puvi Semibold Italic.otf */ = {isa = PBXFileReference; name = "Zoho Puvi Semibold Italic.otf"; path = "../src/assets/fonts/Zoho Puvi Semibold Italic.otf"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = unknown; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -77,6 +87,7 @@
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				BBD78D7AC51CEA395F1C20DB /* Pods */,
+				0E55A2B61AFF4720875F3CA8 /* Resources */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -99,6 +110,19 @@
 			);
 			path = Pods;
 			sourceTree = "<group>";
+		};
+		0E55A2B61AFF4720875F3CA8 /* Resources */ = {
+			isa = "PBXGroup";
+			children = (
+				05493A582A424BF292E9EC2E /* Zoho Puvi Bold Italic.otf */,
+				32DB462B2D614E8CA2FFD676 /* Zoho Puvi Bold.otf */,
+				780B9510AD2C49DB9D031020 /* Zoho Puvi Regular Italic.otf */,
+				78F0A8D9AA5D4D79A3C4231C /* Zoho Puvi Regular.otf */,
+				DBF44A4FC8EA4A3ABEAAEA1A /* Zoho Puvi Semibold Italic.otf */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+			path = "";
 		};
 /* End PBXGroup section */
 
@@ -162,6 +186,11 @@
 			files = (
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
+				9AC06CA17C324885A0103DFD /* Zoho Puvi Bold Italic.otf in Resources */,
+				261937FF93A74370B508C48F /* Zoho Puvi Bold.otf in Resources */,
+				FAF3D4F2C7D444B791E9F778 /* Zoho Puvi Regular Italic.otf in Resources */,
+				F3ABC262185844F38FE1D5E6 /* Zoho Puvi Regular.otf in Resources */,
+				F83ED2ADB595465EA644F62A /* Zoho Puvi Semibold Italic.otf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

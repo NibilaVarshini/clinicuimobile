@@ -1,0 +1,25 @@
+{
+  "migIndex": 1,
+  "data": [
+    {
+      "path": "src/assets/fonts/Zoho Puvi Bold Italic.otf",
+      "sha1": "4a8256b6062eedc95137c4590ddc51501114ca30"
+    },
+    {
+      "path": "src/assets/fonts/Zoho Puvi Bold.otf",
+      "sha1": "9653c76b961dd18e7469caa09546bfe1fdb01342"
+    },
+    {
+      "path": "src/assets/fonts/Zoho Puvi Regular Italic.otf",
+      "sha1": "d963483f23f11d45581a0ed408dca6d30c33b8fd"
+    },
+    {
+      "path": "src/assets/fonts/Zoho Puvi Regular.otf",
+      "sha1": "dffc14ff3d85cf120a504bbc4571affdace8e9d5"
+    },
+    {
+      "path": "src/assets/fonts/Zoho Puvi Semibold Italic.otf",
+      "sha1": "99bbd9f410753d7015341a83c5f6d1c423ce73e9"
+    }
+  ]
+}
