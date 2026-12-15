@@ -9,10 +9,31 @@ import PrescriptionDetailScreen from '../screens/shared/PrescriptionDetailScreen
 import AddPatientScreen from '../screens/shared/AddPatientScreen';
 import AddDoctorScreen from '../screens/shared/AddDoctorScreen';
 import AddAppointmentScreen from '../screens/shared/AddAppointmentScreen';
+import AdminPaymentsScreen from '../screens/admin/AdminPaymentsScreen';
+import AdminDuesScreen from '../screens/admin/AdminDuesScreen';
+import AdminCashCloseScreen from '../screens/admin/AdminCashCloseScreen';
+import AdminRefundsScreen from '../screens/admin/AdminRefundsScreen';
+import AdminPatientsOverviewScreen from '../screens/admin/AdminPatientsOverviewScreen';
+import AdminPatientRecordScreen from '../screens/admin/AdminPatientRecordScreen';
+import AdminPrintoutsScreen from '../screens/admin/AdminPrintoutsScreen';
+import AdminPrintTemplateScreen from '../screens/admin/AdminPrintTemplateScreen';
+import AdminPrintHistoryScreen from '../screens/admin/AdminPrintHistoryScreen';
+import AdminReportsScreen from '../screens/admin/AdminReportsScreen';
+import AdminAssetsScreen from '../screens/admin/AdminAssetsScreen';
+import AdminAssetDetailScreen from '../screens/admin/AdminAssetDetailScreen';
+import AdminExpensesScreen from '../screens/admin/AdminExpensesScreen';
+import AdminEmployeesScreen from '../screens/admin/AdminEmployeesScreen';
+import AdminEmployeeDetailScreen from '../screens/admin/AdminEmployeeDetailScreen';
+import PatientListScreen from '../screens/shared/PatientListScreen';
+import DoctorListScreen from '../screens/shared/DoctorListScreen';
+import AppointmentListScreen from '../screens/shared/AppointmentListScreen';
 
 // Detail and create screens every tab can push on top of itself.
 const SHARED_SCREENS = [
   [ROUTES.PROFILE, ProfileScreen],
+  [ROUTES.PATIENT_LIST, PatientListScreen],
+  [ROUTES.DOCTOR_LIST, DoctorListScreen],
+  [ROUTES.APPOINTMENT_LIST, AppointmentListScreen],
   [ROUTES.PATIENT_DETAIL, PatientDetailScreen],
   [ROUTES.DOCTOR_DETAIL, DoctorDetailScreen],
   [ROUTES.APPOINTMENT_DETAIL, AppointmentDetailScreen],
@@ -22,6 +43,21 @@ const SHARED_SCREENS = [
   [ROUTES.EDIT_PATIENT, AddPatientScreen],
   [ROUTES.EDIT_DOCTOR, AddDoctorScreen],
   [ROUTES.ADD_APPOINTMENT, AddAppointmentScreen],
+  [ROUTES.ADMIN_PAYMENTS, AdminPaymentsScreen],
+  [ROUTES.ADMIN_DUES, AdminDuesScreen],
+  [ROUTES.ADMIN_CASH_CLOSE, AdminCashCloseScreen],
+  [ROUTES.ADMIN_REFUNDS, AdminRefundsScreen],
+  [ROUTES.ADMIN_PATIENTS_OVERVIEW, AdminPatientsOverviewScreen],
+  [ROUTES.ADMIN_PATIENT_RECORD, AdminPatientRecordScreen],
+  [ROUTES.ADMIN_PRINTOUTS, AdminPrintoutsScreen],
+  [ROUTES.ADMIN_PRINT_TEMPLATE, AdminPrintTemplateScreen],
+  [ROUTES.ADMIN_PRINT_HISTORY, AdminPrintHistoryScreen],
+  [ROUTES.ADMIN_REPORTS, AdminReportsScreen],
+  [ROUTES.ADMIN_ASSETS, AdminAssetsScreen],
+  [ROUTES.ADMIN_ASSET_DETAIL, AdminAssetDetailScreen],
+  [ROUTES.ADMIN_EXPENSES, AdminExpensesScreen],
+  [ROUTES.ADMIN_EMPLOYEES, AdminEmployeesScreen],
+  [ROUTES.ADMIN_EMPLOYEE_DETAIL, AdminEmployeeDetailScreen],
 ];
 
 /**

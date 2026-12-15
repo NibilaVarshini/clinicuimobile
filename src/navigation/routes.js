@@ -14,6 +14,8 @@ export const ROUTES = {
   TAB_DOCTORS: 'DoctorsTab',
   TAB_APPOINTMENTS: 'AppointmentsTab',
   TAB_PRESCRIPTIONS: 'PrescriptionsTab',
+  TAB_PAYMENTS: 'PaymentsTab',
+  TAB_REPORTS: 'ReportsTab',
   TAB_PROFILE: 'ProfileTab',
   TAB_MORE: 'MoreTab',
 
@@ -38,4 +40,21 @@ export const ROUTES = {
   EDIT_PATIENT: 'EditPatient',
   EDIT_DOCTOR: 'EditDoctor',
   ADD_APPOINTMENT: 'AddAppointment',
+
+  // Admin Phase 1 modules (UI + local mock; API later)
+  ADMIN_PAYMENTS: 'AdminPayments',
+  ADMIN_DUES: 'AdminDues',
+  ADMIN_CASH_CLOSE: 'AdminCashClose',
+  ADMIN_REFUNDS: 'AdminRefunds',
+  ADMIN_PATIENTS_OVERVIEW: 'AdminPatientsOverview',
+  ADMIN_PATIENT_RECORD: 'AdminPatientRecord',
+  ADMIN_PRINTOUTS: 'AdminPrintouts',
+  ADMIN_PRINT_TEMPLATE: 'AdminPrintTemplate',
+  ADMIN_PRINT_HISTORY: 'AdminPrintHistory',
+  ADMIN_REPORTS: 'AdminReports',
+  ADMIN_ASSETS: 'AdminAssets',
+  ADMIN_ASSET_DETAIL: 'AdminAssetDetail',
+  ADMIN_EXPENSES: 'AdminExpenses',
+  ADMIN_EMPLOYEES: 'AdminEmployees',
+  ADMIN_EMPLOYEE_DETAIL: 'AdminEmployeeDetail',
 };
