@@ -1,6 +1,23 @@
 import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, CircleUser, Phone, Mail, LogOut, Building2, CalendarClock } from 'lucide-react-native';
+import {
+  ChevronRight,
+  CircleUser,
+  Phone,
+  Mail,
+  LogOut,
+  Building2, CalendarClock,
+  IndianRupee,
+  Users,
+  Printer,
+  ClipboardList,
+  Wallet,
+  Package,
+  Receipt,
+  CalendarDays,
+  Stethoscope,
+  IdCard,
+} from 'lucide-react-native';
 import { AppHeader, Screen, Card, Avatar, SectionHeader } from '../../components';
 import useAuth from '../../hooks/useAuth';
 import useConfirm from '../../hooks/useConfirm';
@@ -82,6 +99,75 @@ export default function MoreScreen({ navigation }) {
           ) : null}
           <MenuItem icon={CircleUser} label="My profile" sub="Personal and contact details" onPress={() => navigation.navigate(ROUTES.PROFILE)} last />
         </Card>
+
+        {user.role === ROLES.ADMIN ? (
+          <>
+            <SectionHeader title="Admin modules" />
+            <Card padded={false}>
+              <MenuItem
+                icon={IndianRupee}
+                label="Payments"
+                sub="Footer tab · detailed collection records"
+                onPress={() => navigation.getParent()?.navigate(ROUTES.TAB_PAYMENTS)}
+              />
+              <MenuItem
+                icon={ClipboardList}
+                label="Reports"
+                sub="Footer tab · income & access logs"
+                onPress={() => navigation.getParent()?.navigate(ROUTES.TAB_REPORTS)}
+              />
+              <MenuItem
+                icon={Package}
+                label="Assets"
+                sub="Inventory, maintenance, repair log"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_ASSETS)}
+              />
+              <MenuItem
+                icon={Receipt}
+                label="Expenses"
+                sub="Recurring & one-time clinic costs"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_EXPENSES)}
+              />
+              <MenuItem
+                icon={IdCard}
+                label="Employee details"
+                sub="Staff · interns · temp records"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_EMPLOYEES)}
+              />
+              <MenuItem
+                icon={Stethoscope}
+                label="Doctors"
+                sub="Doctor roster"
+                onPress={() => navigation.navigate(ROUTES.DOCTOR_LIST)}
+              />
+              <MenuItem
+                icon={Users}
+                label="Total patients"
+                sub="Admin patient overview"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_PATIENTS_OVERVIEW)}
+              />
+              <MenuItem
+                icon={Wallet}
+                label="Pending dues"
+                sub="Outstanding balances by patient"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_DUES)}
+              />
+              <MenuItem
+                icon={Printer}
+                label="Printouts"
+                sub="Template, print / reprint, history"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_PRINTOUTS)}
+              />
+              <MenuItem
+                icon={CalendarDays}
+                label="Appointments"
+                sub="Schedule"
+                onPress={() => navigation.navigate(ROUTES.APPOINTMENT_LIST)}
+                last
+              />
+            </Card>
+          </>
+        ) : null}
 
         <SectionHeader title="Clinic" />
         <Card padded={false}>

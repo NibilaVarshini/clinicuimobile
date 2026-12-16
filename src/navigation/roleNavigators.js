@@ -1,16 +1,27 @@
-import { LayoutDashboard, Users, Stethoscope, CalendarDays, Menu, House, Pill, CircleUser } from 'lucide-react-native';
+import {
+  LayoutDashboard,
+  Users,
+  CalendarDays,
+  Menu,
+  House,
+  Pill,
+  CircleUser,
+  IndianRupee,
+  ClipboardList,
+} from 'lucide-react-native';
 import { ROLES } from '../constants/roles';
 import { ROUTES } from './routes';
 import createTabStack from './createTabStack';
 import createRoleTabs from './createRoleTabs';
 
 import AdminDashboardScreen from '../screens/admin/AdminDashboardScreen';
+import AdminPaymentsScreen from '../screens/admin/AdminPaymentsScreen';
+import AdminReportsScreen from '../screens/admin/AdminReportsScreen';
 import DoctorDashboardScreen from '../screens/doctor/DoctorDashboardScreen';
 import ReceptionistDashboardScreen from '../screens/receptionist/ReceptionistDashboardScreen';
 import PatientHomeScreen from '../screens/patient/PatientHomeScreen';
 
 import PatientListScreen from '../screens/shared/PatientListScreen';
-import DoctorListScreen from '../screens/shared/DoctorListScreen';
 import AppointmentListScreen from '../screens/shared/AppointmentListScreen';
 import PrescriptionListScreen from '../screens/shared/PrescriptionListScreen';
 import MoreScreen from '../screens/shared/MoreScreen';
@@ -24,10 +35,10 @@ const tab = (name, label, icon, rootName, RootComponent) => ({
 });
 
 const AdminTabs = createRoleTabs([
-  tab(ROUTES.TAB_DASHBOARD, 'Dashboard', LayoutDashboard, ROUTES.DASHBOARD, AdminDashboardScreen),
-  tab(ROUTES.TAB_PATIENTS, 'Patients', Users, ROUTES.PATIENT_LIST, PatientListScreen),
-  tab(ROUTES.TAB_DOCTORS, 'Doctors', Stethoscope, ROUTES.DOCTOR_LIST, DoctorListScreen),
-  tab(ROUTES.TAB_APPOINTMENTS, 'Appointments', CalendarDays, ROUTES.APPOINTMENT_LIST, AppointmentListScreen),
+  tab(ROUTES.TAB_DASHBOARD, 'Home', LayoutDashboard, ROUTES.DASHBOARD, AdminDashboardScreen),
+  tab(ROUTES.TAB_PAYMENTS, 'Payments', IndianRupee, ROUTES.ADMIN_PAYMENTS, AdminPaymentsScreen),
+  tab(ROUTES.TAB_REPORTS, 'Reports', ClipboardList, ROUTES.ADMIN_REPORTS, AdminReportsScreen),
+  tab(ROUTES.TAB_APPOINTMENTS, 'Appts', CalendarDays, ROUTES.APPOINTMENT_LIST, AppointmentListScreen),
   tab(ROUTES.TAB_MORE, 'More', Menu, ROUTES.MORE, MoreScreen),
 ]);
 

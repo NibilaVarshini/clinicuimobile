@@ -23,6 +23,7 @@ import { PERMISSIONS } from '../../constants/permissions';
 import { ROUTES } from '../../navigation/routes';
 import { colors, spacing, typography } from '../../theme';
 import { formatShortDate, todayISO } from '../../utils/date';
+import { adminModuleBackProps } from '../admin/adminModuleHeader';
 
 const DEFAULT_FILTERS = { when: 'upcoming', doctorId: 'all' };
 
@@ -96,6 +97,8 @@ export default function AppointmentListScreen({ navigation }) {
 
   const filterActive = filters.when !== DEFAULT_FILTERS.when || filters.doctorId !== DEFAULT_FILTERS.doctorId;
   const title = user.role === ROLES.PATIENT ? 'My Appointments' : 'Appointments';
+  const backProps =
+    user.role === ROLES.ADMIN ? adminModuleBackProps(navigation) : { back: navigation.canGoBack() };
 
   const filterSections = [
     {
@@ -121,7 +124,9 @@ export default function AppointmentListScreen({ navigation }) {
     <View style={styles.flex}>
       <AppHeader
         title={title}
-        large
+        subtitle={backProps.back ? 'Detailed schedule' : undefined}
+        large={!backProps.back}
+        {...backProps}
         right={
           canBook ? (
             <HeaderIconButton

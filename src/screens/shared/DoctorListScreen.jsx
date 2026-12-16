@@ -15,8 +15,10 @@ import useAuth from '../../hooks/useAuth';
 import useAsync from '../../hooks/useAsync';
 import doctorService from '../../services/doctorService';
 import { PERMISSIONS } from '../../constants/permissions';
+import { ROLES } from '../../constants/roles';
 import { ROUTES } from '../../navigation/routes';
 import { colors, spacing } from '../../theme';
+import { adminModuleBackProps } from '../admin/adminModuleHeader';
 
 const FILTERS = [
   { label: 'All', value: 'all' },
@@ -27,10 +29,11 @@ const FILTERS = [
 ];
 
 export default function DoctorListScreen({ navigation }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const { data, loading, error, reload, refresh, refreshing } = useAsync(() => doctorService.list());
+  const backProps = user.role === ROLES.ADMIN ? adminModuleBackProps(navigation) : { back: navigation.canGoBack() };
 
   const doctors = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -48,7 +51,8 @@ export default function DoctorListScreen({ navigation }) {
       <AppHeader
         title="Doctors"
         subtitle={data ? `${data.length} on staff` : undefined}
-        large
+        large={!backProps.back}
+        {...backProps}
         right={
           can(PERMISSIONS.DOCTOR_MANAGE) ? (
             <HeaderIconButton

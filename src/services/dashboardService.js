@@ -68,6 +68,7 @@ export async function getAdminDashboard() {
       value: countBy(appointments, s),
     })),
     recentAppointments: [...appointments].reverse().slice(0, 5),
+    todayAppointmentsList: todays.slice(0, 8),
     recentPatients: [...patients]
       .sort((x, y) => (y.registeredOn || '').localeCompare(x.registeredOn || ''))
       .slice(0, 5),
