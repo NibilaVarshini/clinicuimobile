@@ -1,11 +1,11 @@
 import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, CircleUser, Phone, Mail, LogOut, Building2 } from 'lucide-react-native';
+import { ChevronRight, CircleUser, Phone, Mail, LogOut, Building2, CalendarClock } from 'lucide-react-native';
 import { AppHeader, Screen, Card, Avatar, SectionHeader } from '../../components';
 import useAuth from '../../hooks/useAuth';
 import useConfirm from '../../hooks/useConfirm';
 import useToast from '../../hooks/useToast';
-import { ROLE_LABELS } from '../../constants/roles';
+import { ROLES, ROLE_LABELS } from '../../constants/roles';
 import { CLINIC } from '../../constants/config';
 import { ROUTES } from '../../navigation/routes';
 import { colors, radius, spacing, typography } from '../../theme';
@@ -72,6 +72,14 @@ export default function MoreScreen({ navigation }) {
 
         <SectionHeader title="Account" />
         <Card padded={false}>
+          {user.role === ROLES.DOCTOR && user.doctorId != null ? (
+            <MenuItem
+              icon={CalendarClock}
+              label="My schedule"
+              sub="Working days and hours"
+              onPress={() => navigation.navigate(ROUTES.EDIT_DOCTOR_SCHEDULE, { id: user.doctorId })}
+            />
+          ) : null}
           <MenuItem icon={CircleUser} label="My profile" sub="Personal and contact details" onPress={() => navigation.navigate(ROUTES.PROFILE)} last />
         </Card>
 

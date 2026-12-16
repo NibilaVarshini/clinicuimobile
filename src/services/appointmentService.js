@@ -47,7 +47,10 @@ export function fromApi(row) {
     cancellationReason: row.cancellation_reason || '',
     cancelledAt: row.cancelled_at || null,
     createdAt: isoDate(row.created_at),
-    consultation: row.consultation || null,
+    // { consultation_id, status } on the detail endpoint; patients get it only once Completed.
+    consultation: row.consultation
+      ? { id: str(row.consultation.consultation_id), status: row.consultation.status || '' }
+      : null,
   };
 }
 
