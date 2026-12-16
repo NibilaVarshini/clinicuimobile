@@ -13,14 +13,14 @@ import {
 } from '../../components';
 import useAsync from '../../hooks/useAsync';
 import useToast from '../../hooks/useToast';
-import { getAsset, addAssetRepair } from '../../services/adminModulesService';
+import assetService from '../../services/assetService';
 import { colors, spacing, typography } from '../../theme';
 import { rupees } from './adminFormat';
 
 export default function AdminAssetDetailScreen({ route }) {
   const toast = useToast();
   const assetId = route?.params?.id;
-  const loader = useCallback(() => getAsset(assetId), [assetId]);
+  const loader = useCallback(() => assetService.get(assetId), [assetId]);
   const { data, loading, error, reload, refresh, refreshing } = useAsync(loader, [assetId]);
   const [showRepair, setShowRepair] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -33,7 +33,7 @@ export default function AdminAssetDetailScreen({ route }) {
     }
     setSaving(true);
     try {
-      await addAssetRepair(assetId, form);
+      await assetService.addRepair(assetId, form);
       toast.success('Repair logged · expense created');
       setForm({ cost: '', vendor: '', note: '' });
       setShowRepair(false);

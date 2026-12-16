@@ -15,13 +15,9 @@ import {
 } from '../../components';
 import useAsync from '../../hooks/useAsync';
 import useToast from '../../hooks/useToast';
-import {
-  getIncomeReport,
-  listAccessLogs,
-  listExpenses,
-  listAssets,
-  addReportIncome,
-} from '../../services/adminModulesService';
+import { getIncomeReport, listAccessLogs, addReportIncome } from '../../services/adminModulesService';
+import assetService from '../../services/assetService';
+import expenseService from '../../services/expenseService';
 import { ROUTES } from '../../navigation/routes';
 import { colors, spacing, typography } from '../../theme';
 import { formatWhen, rupees } from './adminFormat';
@@ -31,8 +27,8 @@ async function loadReports() {
   const [income, logs, expenseData, assetData] = await Promise.all([
     getIncomeReport(),
     listAccessLogs(),
-    listExpenses(),
-    listAssets(),
+    expenseService.list({ limit: 1 }),
+    assetService.list({ limit: 1 }),
   ]);
   return { income, logs, expenseData, assetData };
 }

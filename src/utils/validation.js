@@ -106,4 +106,62 @@ export const appointmentSchema = yup.object({
 // A patient always books for themselves.
 export const patientAppointmentSchema = appointmentSchema.omit(['patientId']);
 
+/** Optional number field (form strings) within [min, max]. */
+const optionalNumber = (label, min, max, { integer = false } = {}) =>
+  yup
+    .string()
+    .trim()
+    .test('number', `${label} must be a number`, v => !v || /^\d+(\.\d+)?$/.test(v))
+    .test('range', `${label} must be between ${min} and ${max}`, v => !v || (Number(v) >= min && Number(v) <= max))
+    .test('integer', `${label} must be a whole number`, v => !v || !integer || Number.isInteger(Number(v)));
+
+const optionalText = max => yup.string().trim().max(max, `Keep this under ${max} characters`);
+
+/** Consultation notes; mirrors POST/PUT /consultations limits. Every field is optional. */
+export const consultationSchema = yup.object({
+  chiefComplaint: optionalText(2000),
+  symptoms: yup
+    .string()
+    .test('symptoms', 'Up to 30 symptoms, each under 200 characters', v => {
+      const lines = String(v || '')
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      return lines.length <= 30 && lines.every(l => l.length <= 200);
+    }),
+  diagnosis: optionalText(2000),
+  observations: optionalText(4000),
+  doctorNotes: optionalText(4000),
+  recommendations: optionalText(4000),
+  vitals: yup.object({
+    bloodPressure: yup
+      .string()
+      .trim()
+      .test('bp', 'Enter blood pressure like 120/80', v => !v || /^\d{2,3}\/\d{2,3}$/.test(v)),
+    pulseRate: optionalNumber('Pulse', 20, 250),
+    temperature: optionalNumber('Temperature', 30, 45),
+    weight: optionalNumber('Weight', 0.5, 500),
+    height: optionalNumber('Height', 20, 272),
+    painLevel: optionalNumber('Pain level', 0, 10, { integer: true }),
+  }),
+  mobility: yup.object({
+    rangeOfMotion: optionalText(500),
+    gait: optionalText(500),
+    strength: optionalText(500),
+    posture: optionalText(500),
+    specialTests: optionalText(1000),
+    notes: optionalText(1000),
+  }),
+  revisionReason: yup.string().trim().max(500, 'Keep the reason under 500 characters'),
+});
+
+/** One prescription line (POST/PUT /prescriptions items). */
+export const prescriptionItemSchema = yup.object({
+  name: yup.string().trim().required('Medicine is required').min(2, 'Enter the medicine name'),
+  dosage: yup.string().trim().required('Dosage is required').max(100),
+  frequency: yup.string().trim().required('Frequency is required').max(100),
+  duration: yup.string().trim().required('Duration is required').max(100),
+  instructions: yup.string().trim().max(500, 'Keep instructions under 500 characters'),
+});
+
 export { yup };

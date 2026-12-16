@@ -1,5 +1,6 @@
 import apiClient from './apiClient';
 import createCrudService, { unwrap } from './createCrudService';
+import { scheduleFromApi, scheduleToApi } from '../utils/schedule';
 
 const trim = v => (typeof v === 'string' ? v.trim() : v);
 
@@ -68,6 +69,18 @@ const doctorService = {
   /** Admin only. Sends the full form; the API accepts a partial body too. */
   async update(id, form) {
     return fromApi(unwrap(await apiClient.put(`/doctors/${id}`, toCreatePayload(form))));
+  },
+
+  /** Weekly schedule as 7 days (0 = Sun) of { shifts, breaks }. */
+  async getSchedule(id) {
+    const data = unwrap(await apiClient.get(`/doctors/${id}/availability`)) || {};
+    return scheduleFromApi(data.availability);
+  },
+
+  /** Admin only. Replaces the whole week on the server. */
+  async saveSchedule(id, week) {
+    const data = unwrap(await apiClient.put(`/doctors/${id}/availability`, { availability: scheduleToApi(week) })) || {};
+    return scheduleFromApi(data.availability);
   },
 
   /**

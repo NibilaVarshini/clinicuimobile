@@ -20,11 +20,20 @@ import patientService from '../../services/patientService';
 import doctorService, { receptionistService } from '../../services/doctorService';
 import { ROLES, ROLE_LABELS } from '../../constants/roles';
 import { colors, radius, spacing, typography } from '../../theme';
-import { ageFromDOB, formatDate, formatTime } from '../../utils/date';
+import { ageFromDOB, formatDate } from '../../utils/date';
+import { DAY_LONG, WEEK_ORDER, emptyWeek, isWorkingDay, summarizeDay } from '../../utils/schedule';
+import { ROUTES } from '../../navigation/routes';
 
 async function loadRoleRecord(user) {
   if (user.role === ROLES.PATIENT) return patientService.getMe();
-  if (user.role === ROLES.DOCTOR) return doctorService.get(user.doctorId);
+  if (user.role === ROLES.DOCTOR) {
+    const [doctor, week] = await Promise.all([
+      doctorService.get(user.doctorId),
+      // A missing schedule must not block the profile.
+      doctorService.getSchedule(user.doctorId).catch(() => emptyWeek()),
+    ]);
+    return { ...doctor, week };
+  }
   if (user.role === ROLES.RECEPTIONIST) return receptionistService.get(user.receptionistId);
   return null;
 }
@@ -104,9 +113,28 @@ export default function ProfileScreen({ navigation }) {
             <Card>
               <InfoRow icon={Briefcase} label="Specialisation" value={record.specialization} />
               <InfoRow icon={BadgeCheck} label="Qualification" value={record.qualification} />
-              <InfoRow label="Experience" value={`${record.experienceYears} years`} />
-              <InfoRow icon={Clock} label="Hours" value={`${formatTime(record.startTime)} – ${formatTime(record.endTime)}`} />
-              <InfoRow label="Working days" value={record.workingDays.join(', ')} last />
+              <InfoRow label="Experience" value={`${record.experienceYears} years`} last />
+            </Card>
+
+            <SectionHeader
+              title="Weekly schedule"
+              actionLabel="Edit"
+              onAction={() => navigation.navigate(ROUTES.EDIT_DOCTOR_SCHEDULE, { id: user.doctorId })}
+            />
+            <Card>
+              {WEEK_ORDER.filter(d => isWorkingDay(record.week[d])).length ? (
+                WEEK_ORDER.filter(d => isWorkingDay(record.week[d])).map((d, i, days) => (
+                  <InfoRow
+                    key={d}
+                    icon={Clock}
+                    label={DAY_LONG[d]}
+                    value={summarizeDay(record.week[d])}
+                    last={i === days.length - 1}
+                  />
+                ))
+              ) : (
+                <InfoRow icon={Clock} label="Working hours" value="No working hours set yet" last />
+              )}
             </Card>
           </>
         ) : null}

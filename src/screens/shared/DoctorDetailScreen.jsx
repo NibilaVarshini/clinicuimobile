@@ -21,13 +21,12 @@ import useDetail from './useDetail';
 import doctorService from '../../services/doctorService';
 import appointmentService from '../../services/appointmentService';
 import patientService from '../../services/patientService';
-import { PERMISSIONS } from '../../constants/permissions';
+import { PERMISSIONS, canEditSchedule } from '../../constants/permissions';
 import { ROLES } from '../../constants/roles';
 import { ROUTES } from '../../navigation/routes';
 import { colors, radius, spacing, typography } from '../../theme';
-import { formatTime, todayISO } from '../../utils/date';
-
-const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+import { todayISO } from '../../utils/date';
+import { DAY_SHORT, WEEK_ORDER, emptyWeek, isWorkingDay, summarizeDay } from '../../utils/schedule';
 
 export default function DoctorDetailScreen({ navigation, route }) {
   const { user, can } = useAuth();
@@ -35,14 +34,17 @@ export default function DoctorDetailScreen({ navigation, route }) {
   const showSchedule = user.role !== ROLES.PATIENT;
 
   const { data, loading, error, reload } = useDetail(route, async id => {
-    const [doctor, appointments, patients] = await Promise.all([
+    const [doctor, week, appointments, patients] = await Promise.all([
       doctorService.get(id),
+      // A missing schedule (e.g. 404 for an inactive doctor) must not block the page.
+      doctorService.getSchedule(id).catch(() => emptyWeek()),
       showSchedule ? appointmentService.listByDoctor(id) : Promise.resolve([]),
       showSchedule ? patientService.list() : Promise.resolve([]),
     ]);
     const today = todayISO();
     return {
       doctor,
+      week,
       todays: appointments.filter(a => a.date === today && a.status !== 'cancelled'),
       patientsById: Object.fromEntries(patients.map(p => [p.id, p])),
     };
@@ -73,7 +75,8 @@ export default function DoctorDetailScreen({ navigation, route }) {
     );
   }
 
-  const { doctor, todays, patientsById } = data;
+  const { doctor, week, todays, patientsById } = data;
+  const workingDays = WEEK_ORDER.filter(d => isWorkingDay(week[d]));
 
   return (
     <View style={styles.flex}>
@@ -125,24 +128,33 @@ export default function DoctorDetailScreen({ navigation, route }) {
           <InfoRow icon={Mail} label="Email" value={doctor.email} last />
         </Card>
 
-        <SectionHeader title="Weekly schedule" />
+        <SectionHeader
+          title="Weekly schedule"
+          actionLabel={canEditSchedule(user, can, doctor.id) ? 'Edit' : undefined}
+          onAction={() => navigation.navigate(ROUTES.EDIT_DOCTOR_SCHEDULE, { id: doctor.id, name: doctor.name })}
+        />
         <Card>
           <View style={styles.days}>
-            {ALL_DAYS.map(d => {
-              const on = doctor.workingDays.includes(d);
+            {WEEK_ORDER.map(d => {
+              const on = isWorkingDay(week[d]);
               return (
                 <View key={d} style={[styles.day, on && styles.dayOn]}>
-                  <Text style={[styles.dayText, on && styles.dayTextOn]}>{d}</Text>
+                  <Text style={[styles.dayText, on && styles.dayTextOn]}>{DAY_SHORT[d]}</Text>
                 </View>
               );
             })}
           </View>
-          <View style={styles.hours}>
-            <Clock size={16} color={colors.primary} />
-            <Text style={styles.hoursText}>
-              {formatTime(doctor.startTime)} – {formatTime(doctor.endTime)} · {doctor.slotMinutes}-minute slots
-            </Text>
-          </View>
+          {workingDays.length ? (
+            workingDays.map(d => (
+              <View key={d} style={styles.hours}>
+                <Clock size={16} color={colors.primary} />
+                <Text style={styles.hoursDay}>{DAY_SHORT[d]}</Text>
+                <Text style={styles.hoursText}>{summarizeDay(week[d])}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.noHours}>No working hours set yet.</Text>
+          )}
         </Card>
 
         {showSchedule ? (
@@ -225,12 +237,23 @@ const styles = StyleSheet.create({
   },
   hours: {
     flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: spacing.lg,
+    alignItems: 'flex-start',
+    marginTop: spacing.md,
+  },
+  hoursDay: {
+    ...typography.body,
+    fontSize: 14,
+    fontWeight: '700',
+    width: 40,
+    marginLeft: spacing.sm,
   },
   hoursText: {
     ...typography.body,
     fontSize: 14,
-    marginLeft: spacing.sm,
+    flex: 1,
+  },
+  noHours: {
+    ...typography.small,
+    marginTop: spacing.lg,
   },
 });

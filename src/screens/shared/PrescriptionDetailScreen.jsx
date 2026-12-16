@@ -1,21 +1,20 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Share2, Activity } from 'lucide-react-native';
-import { AppHeader, Screen, Card, PrimaryButton, LoadingIndicator, ErrorState } from '../../components';
+import { Share2, Activity, Pencil } from 'lucide-react-native';
+import { AppHeader, HeaderIconButton, Screen, Card, PrimaryButton, LoadingIndicator, ErrorState } from '../../components';
 import useAuth from '../../hooks/useAuth';
 import useToast from '../../hooks/useToast';
 import useDetail from './useDetail';
 import prescriptionService from '../../services/prescriptionService';
-import patientService from '../../services/patientService';
-import doctorService from '../../services/doctorService';
 import { ROLES } from '../../constants/roles';
 import { PERMISSIONS } from '../../constants/permissions';
 import { CLINIC } from '../../constants/config';
+import { ROUTES } from '../../navigation/routes';
 import { colors, radius, spacing, typography } from '../../theme';
 import { formatDate, ageFromDOB } from '../../utils/date';
 
 /** Prescription preview laid out like a printed Rx pad, with Share. */
-export default function PrescriptionDetailScreen({ route }) {
+export default function PrescriptionDetailScreen({ navigation, route }) {
   const { user, can } = useAuth();
   const toast = useToast();
   const [sharing, setSharing] = useState(false);
@@ -23,11 +22,11 @@ export default function PrescriptionDetailScreen({ route }) {
   const { data, loading, error, reload } = useDetail(route, async id => {
     if (!can(PERMISSIONS.PRESCRIPTION_VIEW)) throw new Error('You do not have access to prescriptions.');
     const rx = await prescriptionService.get(id);
-    if (user.role === ROLES.PATIENT && rx.patientId !== user.patientId) {
+    if (user.role === ROLES.PATIENT && rx.patientId !== String(user.patientId)) {
       throw new Error('You do not have access to this prescription.');
     }
-    const [patient, doctor] = await Promise.all([patientService.get(rx.patientId), doctorService.get(rx.doctorId)]);
-    return { rx, patient, doctor };
+    // The API includes the patient and doctor, so no extra lookups are needed.
+    return { rx, patient: rx.patient || {}, doctor: rx.doctor || {} };
   });
 
   const share = async () => {
@@ -59,10 +58,29 @@ export default function PrescriptionDetailScreen({ route }) {
   }
 
   const { rx, patient, doctor } = data;
+  // Admin may edit any prescription; a doctor only their own (the server checks too).
+  const canEdit =
+    can(PERMISSIONS.PRESCRIPTION_EDIT) &&
+    !!rx.consultationId &&
+    (user.role === ROLES.ADMIN || (user.doctorId != null && String(user.doctorId) === rx.doctorId));
 
   return (
     <View style={styles.flex}>
-      <AppHeader title="Prescription" subtitle={formatDate(rx.date)} back />
+      <AppHeader
+        title="Prescription"
+        subtitle={formatDate(rx.date)}
+        back
+        right={
+          canEdit ? (
+            <HeaderIconButton
+              icon={Pencil}
+              label="Edit prescription"
+              color={colors.primary}
+              onPress={() => navigation.navigate(ROUTES.EDIT_PRESCRIPTION, { consultationId: rx.consultationId })}
+            />
+          ) : null
+        }
+      />
       <Screen
         footer={
           <View style={styles.footer}>
@@ -91,7 +109,9 @@ export default function PrescriptionDetailScreen({ route }) {
               <Text style={styles.metaLabel}>Patient</Text>
               <Text style={styles.metaValue}>{patient.name}</Text>
               <Text style={styles.metaSub}>
-                {patient.patientCode} · {patient.gender}, {ageFromDOB(patient.dob)}
+                {[patient.patientCode, patient.gender, patient.dob ? `${ageFromDOB(patient.dob)} yrs` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
               </Text>
             </View>
           </View>

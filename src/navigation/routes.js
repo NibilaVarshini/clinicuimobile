@@ -39,6 +39,9 @@ export const ROUTES = {
   ADD_DOCTOR: 'AddDoctor',
   EDIT_PATIENT: 'EditPatient',
   EDIT_DOCTOR: 'EditDoctor',
+  EDIT_DOCTOR_SCHEDULE: 'EditDoctorSchedule',
+  CONSULTATION: 'Consultation',
+  EDIT_PRESCRIPTION: 'EditPrescription',
   ADD_APPOINTMENT: 'AddAppointment',
 
   // Admin Phase 1 modules (UI + local mock; API later)
