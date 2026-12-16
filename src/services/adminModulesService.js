@@ -1,7 +1,10 @@
 /**
- * Admin Phase 1 — local UI service (mock only, no API).
- * Mutates in-memory copies so screens feel interactive.
+ * Admin Phase 1 — local UI service (mock only, no API) for the modules the
+ * backend does not cover yet. Mutates in-memory copies so screens feel
+ * interactive. Assets and expenses use assetService / expenseService.
  */
+import assetService from './assetService';
+import expenseService from './expenseService';
 import {
   adminDashboardOps,
   mockPaymentsToday,
@@ -15,8 +18,6 @@ import {
   PRINT_DOCUMENT_TYPES,
   mockIncomeReport,
   mockAccessLogs,
-  mockAssets,
-  mockExpenses,
   mockEmployees,
 } from '../mockData/adminModules';
 
@@ -30,24 +31,7 @@ let printTemplate = { ...mockPrintTemplate };
 let printJobs = [...mockPrintJobs];
 let accessLogs = [...mockAccessLogs];
 let patientSummaries = [...mockPatientSummaries];
-let assets = mockAssets.map(a => ({ ...a, repairs: [...(a.repairs || [])] }));
-let expenses = [...mockExpenses];
 let employees = [...mockEmployees];
-
-function daysUntil(isoDate) {
-  if (!isoDate) return null;
-  const target = new Date(`${isoDate}T00:00:00`);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.round((target - today) / 86400000);
-}
-
-function maintenanceDueThisWeek() {
-  return assets.filter(a => {
-    const d = daysUntil(a.nextMaintenance);
-    return d != null && d >= 0 && d <= 7;
-  });
-}
 
 const rupees = n => Number(n) || 0;
 
@@ -57,24 +41,25 @@ function todayTotals() {
   return { upi, cash, total: upi + cash };
 }
 
+/** Stats only (limit 1); a failed call shows zeros instead of breaking the dashboard. */
+const statsOrEmpty = promise => promise.then(r => r.stats).catch(() => ({}));
+
 export async function getAdminOpsDashboard() {
-  await delay();
+  const [assetStats, expenseStats] = await Promise.all([
+    statsOrEmpty(assetService.list({ limit: 1 })),
+    statsOrEmpty(expenseService.list({ limit: 1 })),
+  ]);
   const { upi, cash } = todayTotals();
-  const dueMaint = maintenanceDueThisWeek();
-  const monthKey = new Date().toISOString().slice(0, 7);
-  const monthExpenses = expenses
-    .filter(e => String(e.date).startsWith(monthKey))
-    .reduce((s, e) => s + rupees(e.amount), 0);
   return {
     ...adminDashboardOps,
     todayCollectionUpi: upi,
     todayCollectionCash: cash,
     duesPendingTotal: dues.reduce((s, d) => s + rupees(d.amount), 0),
     duesPendingCount: dues.length,
-    maintenanceDueThisWeek: dueMaint.length,
-    assetCount: assets.length,
+    maintenanceDueThisWeek: assetStats.maintenanceDueThisWeek || 0,
+    assetCount: assetStats.total || 0,
     employeeCount: employees.length,
-    monthExpenses,
+    monthExpenses: expenseStats.monthTotal || 0,
     recentAccessLogs: accessLogs.slice(0, 5),
   };
 }
@@ -281,98 +266,6 @@ export async function listAccessLogs() {
   return [...accessLogs];
 }
 
-export async function listAssets() {
-  await delay();
-  const due = maintenanceDueThisWeek().map(a => a.id);
-  return {
-    assets: assets.map(a => ({
-      ...a,
-      daysToMaintenance: daysUntil(a.nextMaintenance),
-      maintenanceDueSoon: due.includes(a.id),
-    })),
-    stats: {
-      total: assets.length,
-      active: assets.filter(a => a.status === 'Active').length,
-      needsRepair: assets.filter(a => a.status !== 'Active').length,
-      maintenanceDueThisWeek: due.length,
-    },
-  };
-}
-
-export async function getAsset(assetId) {
-  await delay();
-  const asset = assets.find(a => a.id === assetId);
-  if (!asset) throw new Error('Asset not found');
-  return {
-    ...asset,
-    daysToMaintenance: daysUntil(asset.nextMaintenance),
-    linkedExpenses: expenses.filter(e => e.assetId === assetId),
-  };
-}
-
-export async function addAssetRepair(assetId, { date, cost, vendor, note }) {
-  await delay();
-  const asset = assets.find(a => a.id === assetId);
-  if (!asset) throw new Error('Asset not found');
-  const repair = {
-    id: `rep-${Date.now()}`,
-    date: date || new Date().toISOString().slice(0, 10),
-    cost: rupees(cost),
-    vendor: vendor || 'Vendor',
-    note: note || '',
-  };
-  asset.repairs = [repair, ...(asset.repairs || [])];
-  const expense = {
-    id: `exp-${Date.now()}`,
-    title: `Repair · ${asset.name}`,
-    category: 'Maintenance',
-    amount: repair.cost,
-    recurring: false,
-    date: repair.date,
-    paymentMode: 'Cash',
-    assetId,
-    billPhoto: false,
-    note: `Auto from repair · ${repair.vendor}`,
-  };
-  expenses = [expense, ...expenses];
-  return { asset: { ...asset }, expense };
-}
-
-export async function listExpenses() {
-  await delay();
-  const monthKey = new Date().toISOString().slice(0, 7);
-  const monthTotal = expenses
-    .filter(e => String(e.date).startsWith(monthKey))
-    .reduce((s, e) => s + rupees(e.amount), 0);
-  return {
-    expenses: [...expenses].sort((a, b) => String(b.date).localeCompare(String(a.date))),
-    stats: {
-      total: expenses.length,
-      monthTotal,
-      recurring: expenses.filter(e => e.recurring).length,
-      oneTime: expenses.filter(e => !e.recurring).length,
-    },
-  };
-}
-
-export async function recordExpense(payload) {
-  await delay();
-  const row = {
-    id: `exp-${Date.now()}`,
-    title: payload.title || 'Expense',
-    category: payload.category || 'Purchases',
-    amount: rupees(payload.amount),
-    recurring: !!payload.recurring,
-    date: payload.date || new Date().toISOString().slice(0, 10),
-    paymentMode: payload.paymentMode === 'Cash' ? 'Cash' : 'UPI',
-    assetId: payload.assetId || null,
-    billPhoto: !!payload.billPhoto,
-    note: payload.note || '',
-  };
-  expenses = [row, ...expenses];
-  return row;
-}
-
 export async function listEmployees() {
   await delay();
   return {
@@ -391,27 +284,6 @@ export async function getEmployee(employeeId) {
   const row = employees.find(e => e.id === employeeId);
   if (!row) throw new Error('Employee not found');
   return { ...row };
-}
-
-export async function createAsset(payload) {
-  await delay();
-  const row = {
-    id: `ast-${Date.now()}`,
-    name: payload.name || 'New asset',
-    category: payload.category || 'Purchases',
-    quantity: Number(payload.quantity) || 1,
-    location: payload.location || 'Clinic',
-    purchaseDate: payload.purchaseDate || new Date().toISOString().slice(0, 10),
-    cost: rupees(payload.cost),
-    status: payload.status || 'Active',
-    warrantyDate: payload.warrantyDate || '',
-    maintenanceIntervalDays: Number(payload.maintenanceIntervalDays) || 90,
-    nextMaintenance: payload.nextMaintenance || new Date().toISOString().slice(0, 10),
-    linkedEquipmentId: payload.linkedEquipmentId || null,
-    repairs: [],
-  };
-  assets = [row, ...assets];
-  return row;
 }
 
 export async function createEmployee(payload) {

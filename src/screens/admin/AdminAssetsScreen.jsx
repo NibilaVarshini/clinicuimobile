@@ -19,7 +19,7 @@ import {
 } from '../../components';
 import useAsync from '../../hooks/useAsync';
 import useToast from '../../hooks/useToast';
-import { listAssets, createAsset } from '../../services/adminModulesService';
+import assetService from '../../services/assetService';
 import { ROUTES } from '../../navigation/routes';
 import { colors, radius, spacing, typography } from '../../theme';
 import { rupees } from './adminFormat';
@@ -33,7 +33,7 @@ const CATEGORIES = ['Fans', 'Beds', 'AC', 'Inverter', 'Tables', 'Chairs', 'Machi
 export default function AdminAssetsScreen({ navigation }) {
   const toast = useToast();
   const backProps = adminModuleBackProps(navigation);
-  const { data, loading, error, reload, refresh, refreshing } = useAsync(listAssets);
+  const { data, loading, error, reload, refresh, refreshing } = useAsync(assetService.list);
   const [query, setQuery] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,7 +67,7 @@ export default function AdminAssetsScreen({ navigation }) {
     }
     setSaving(true);
     try {
-      await createAsset(form);
+      await assetService.create(form);
       toast.success('Asset added');
       setForm({ name: '', category: 'Fans', quantity: '1', location: '', cost: '', warrantyDate: '' });
       setShowForm(false);

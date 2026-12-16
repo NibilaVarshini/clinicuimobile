@@ -18,7 +18,7 @@ import {
 } from '../../components';
 import useAsync from '../../hooks/useAsync';
 import useToast from '../../hooks/useToast';
-import { listExpenses, recordExpense } from '../../services/adminModulesService';
+import expenseService from '../../services/expenseService';
 import { ROUTES } from '../../navigation/routes';
 import { colors, radius, spacing, typography } from '../../theme';
 import { rupees } from './adminFormat';
@@ -47,7 +47,7 @@ const RECURRING = [
 export default function AdminExpensesScreen({ navigation }) {
   const toast = useToast();
   const backProps = adminModuleBackProps(navigation);
-  const { data, loading, error, reload, refresh, refreshing } = useAsync(listExpenses);
+  const { data, loading, error, reload, refresh, refreshing } = useAsync(expenseService.list);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -72,11 +72,11 @@ export default function AdminExpensesScreen({ navigation }) {
     }
     setSaving(true);
     try {
-      await recordExpense({
+      await expenseService.create({
         ...form,
         recurring: form.recurring === 'recurring',
       });
-      toast.success('Expense saved (local demo)');
+      toast.success('Expense saved');
       setForm({
         title: '',
         amount: '',
