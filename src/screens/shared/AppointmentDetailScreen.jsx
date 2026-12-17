@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { CalendarDays, CalendarX, Clock, IndianRupee, FileText, Stethoscope, Pill, NotebookPen, Pencil } from 'lucide-react-native';
+import { CalendarDays, CalendarX, Clock, IndianRupee, FileText, Stethoscope, Pill, NotebookPen, Pencil, ShieldAlert } from 'lucide-react-native';
 import {
   AppHeader,
   Screen,
@@ -13,6 +13,9 @@ import {
   PrimaryButton,
   LoadingIndicator,
   ErrorState,
+  EmptyState,
+  ConsultationTimeline,
+  PrescriptionCard,
 } from '../../components';
 import useAuth from '../../hooks/useAuth';
 import useConfirm from '../../hooks/useConfirm';
@@ -20,11 +23,14 @@ import useToast from '../../hooks/useToast';
 import useDetail from './useDetail';
 import appointmentService from '../../services/appointmentService';
 import consultationService, { CONSULTATION_STATUS } from '../../services/consultationService';
+import prescriptionService from '../../services/prescriptionService';
+import patientService from '../../services/patientService';
+import doctorService from '../../services/doctorService';
 import { PERMISSIONS } from '../../constants/permissions';
 import { APPOINTMENT_STATUS } from '../../constants/appointmentStatus';
 import { ROLES } from '../../constants/roles';
 import { ROUTES } from '../../navigation/routes';
-import { colors, spacing, typography } from '../../theme';
+import { colors, spacing, typography, radius } from '../../theme';
 import { formatDate, formatTime } from '../../utils/date';
 
 /** Statuses a patient may still cancel (the server also enforces a cut-off before the start time). */
@@ -53,7 +59,25 @@ export default function AppointmentDetailScreen({ navigation, route }) {
     const consultation = appointment.consultation?.id
       ? await consultationService.get(appointment.consultation.id).catch(() => null)
       : null;
-    return { appointment, consultation, patient: appointment.patient, doctor: appointment.doctor };
+
+    const patientId = appointment.patient?.id || appointment.patientId;
+    const canSeeClinical = user.role === ROLES.DOCTOR || user.role === ROLES.ADMIN;
+    const [patientRecord, consultations, prescriptions, doctors] = await Promise.all([
+      patientId ? patientService.get(patientId).catch(() => appointment.patient || null) : Promise.resolve(appointment.patient || null),
+      canSeeClinical && patientId ? consultationService.listByPatient(patientId).catch(() => []) : Promise.resolve([]),
+      canSeeClinical && patientId ? prescriptionService.listByPatient(patientId).catch(() => []) : Promise.resolve([]),
+      canSeeClinical ? doctorService.list().catch(() => []) : Promise.resolve([]),
+    ]);
+
+    return {
+      appointment,
+      consultation,
+      patient: patientRecord || appointment.patient,
+      doctor: appointment.doctor,
+      consultations,
+      prescriptions,
+      doctorsById: Object.fromEntries(doctors.map(d => [d.id, d])),
+    };
   });
 
   if (loading && !data) {
@@ -73,7 +97,25 @@ export default function AppointmentDetailScreen({ navigation, route }) {
     );
   }
 
-  const { appointment, consultation, patient, doctor } = data;
+  const { appointment, consultation, patient, doctor, consultations = [], prescriptions = [], doctorsById = {} } = data;
+  const isDoctorView = user.role === ROLES.DOCTOR;
+  const medicalHistory = patient?.medicalHistory || [];
+  const allergies = patient?.allergies || [];
+  const documents = patient?.documents || [];
+  const notes = consultations
+    .map(c => ({
+      id: c.id,
+      date: c.date,
+      text: [c.doctorNotes, c.observations, c.recommendations].filter(Boolean).join(' · '),
+    }))
+    .filter(n => n.text);
+  if (consultation?.doctorNotes && !notes.some(n => n.id === consultation.id)) {
+    notes.unshift({
+      id: consultation.id,
+      date: consultation.date,
+      text: consultation.doctorNotes,
+    });
+  }
   const canCancel = isPatient && PATIENT_CANCELLABLE.includes(appointment.status);
   // Admin may document any visit; a doctor only their own (the server checks too).
   const canWriteNotes =
@@ -254,6 +296,88 @@ export default function AppointmentDetailScreen({ navigation, route }) {
           />
         ) : null}
 
+        {isDoctorView && patient ? (
+          <>
+            <SectionHeader title="Medical history" />
+            <Card>
+              {medicalHistory.length ? (
+                medicalHistory.map(h => (
+                  <View key={h} style={styles.bullet}>
+                    <View style={styles.dot} />
+                    <Text style={styles.bulletText}>{h}</Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.hint}>No past medical history recorded.</Text>
+              )}
+              <View style={styles.allergy}>
+                <ShieldAlert size={16} color={allergies.length ? colors.danger : colors.textMuted} />
+                <Text style={[styles.allergyText, allergies.length ? styles.allergyRed : null]}>
+                  Allergies: {allergies.length ? allergies.join(', ') : 'None known'}
+                </Text>
+              </View>
+            </Card>
+
+            <SectionHeader title="Consultation history" />
+            {consultations.length ? (
+              <ConsultationTimeline
+                items={consultations}
+                doctorsById={doctorsById}
+                onPressItem={c => navigation.push(ROUTES.CONSULTATION, { appointmentId: c.appointmentId })}
+              />
+            ) : (
+              <EmptyState title="No consultations yet" />
+            )}
+
+            <SectionHeader title="Overall prescriptions" />
+            {prescriptions.length ? (
+              prescriptions.map(rxItem => (
+                <PrescriptionCard
+                  key={rxItem.id}
+                  prescription={rxItem}
+                  doctor={doctorsById[rxItem.doctorId]}
+                  onPress={() => navigation.push(ROUTES.PRESCRIPTION_DETAIL, { id: rxItem.id })}
+                />
+              ))
+            ) : (
+              <EmptyState title="No prescriptions yet" />
+            )}
+
+            <SectionHeader title="Patient notes" />
+            {notes.length ? (
+              notes.map(n => (
+                <Card key={n.id} style={styles.noteCard}>
+                  <Text style={styles.noteDate}>{n.date ? formatDate(n.date) : 'Note'}</Text>
+                  <Text style={styles.noteText}>{n.text}</Text>
+                </Card>
+              ))
+            ) : (
+              <Card>
+                <Text style={styles.hint}>No clinical notes recorded for this patient yet.</Text>
+              </Card>
+            )}
+
+            <SectionHeader title="Medical documents" />
+            <Card padded={false}>
+              {documents.length ? (
+                documents.map((d, i) => (
+                  <View key={d.id || `${d.name}-${i}`} style={[styles.doc, i < documents.length - 1 && styles.docDivider]}>
+                    <View style={styles.docIcon}>
+                      <FileText size={18} color={colors.accent} />
+                    </View>
+                    <View style={styles.docText}>
+                      <Text style={styles.docName}>{d.name}</Text>
+                      <Text style={styles.hint}>Uploaded {d.uploadedOn ? formatDate(d.uploadedOn) : '—'}</Text>
+                    </View>
+                  </View>
+                ))
+              ) : (
+                <Text style={[styles.hint, styles.docEmpty]}>No documents uploaded.</Text>
+              )}
+            </Card>
+          </>
+        ) : null}
+
         {!isPatient && patient ? (
           <>
             <SectionHeader title="Patient" />
@@ -330,5 +454,78 @@ const styles = StyleSheet.create({
   },
   flexButton: {
     flex: 1,
+  },
+  bullet: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+    marginRight: spacing.sm,
+  },
+  bulletText: {
+    ...typography.body,
+    fontSize: 14,
+    flex: 1,
+  },
+  allergy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  allergyText: {
+    marginLeft: spacing.sm,
+    ...typography.caption,
+    flex: 1,
+  },
+  allergyRed: {
+    color: colors.danger,
+    fontWeight: '600',
+  },
+  noteCard: {
+    marginBottom: spacing.sm,
+  },
+  noteDate: {
+    ...typography.caption,
+    marginBottom: 4,
+  },
+  noteText: {
+    ...typography.body,
+    fontSize: 14,
+  },
+  doc: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing.lg,
+  },
+  docDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  docIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.md,
+    backgroundColor: colors.infoLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.md,
+  },
+  docText: {
+    flex: 1,
+  },
+  docName: {
+    ...typography.bodyStrong,
+    fontSize: 14,
+  },
+  docEmpty: {
+    padding: spacing.lg,
   },
 });

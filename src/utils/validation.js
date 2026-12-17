@@ -71,6 +71,18 @@ export const patientSchema = yup.object({
 });
 
 /** Admin-created doctor account; mirrors createDoctor on POST /admin/doctors. */
+export const profileEditSchema = yup.object({
+  name: yup.string().trim().required('Full name is required').min(2, 'Enter your full name'),
+  phone: phoneRule,
+  specialization: yup.string().trim(),
+  qualification: yup.string().trim(),
+  experienceYears: yup
+    .string()
+    .trim()
+    .test('years', 'Enter whole years from 0 to 70', v => !v || (/^\d{1,2}$/.test(v) && Number(v) <= 70)),
+  registrationNumber: yup.string().trim(),
+});
+
 export const doctorSchema = yup.object({
   name: yup.string().trim().required('Full name is required').min(2, 'Enter the full name'),
   email,

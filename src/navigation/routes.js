@@ -29,6 +29,7 @@ export const ROUTES = {
 
   // Shared detail screens (available in every tab stack)
   PROFILE: 'Profile',
+  EDIT_PROFILE: 'EditProfile',
   PATIENT_DETAIL: 'PatientDetail',
   DOCTOR_DETAIL: 'DoctorDetail',
   APPOINTMENT_DETAIL: 'AppointmentDetail',

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarDays, CalendarClock, Users, CircleCheckBig, Hourglass } from 'lucide-react-native';
 import DashboardHeader from '../shared/DashboardHeader';
 import {
@@ -8,11 +8,9 @@ import {
   DashboardStatCard,
   StatGrid,
   SectionHeader,
-  AppointmentCard,
   BarChart,
   LoadingIndicator,
   ErrorState,
-  EmptyState,
 } from '../../components';
 import useAuth from '../../hooks/useAuth';
 import useAsync from '../../hooks/useAsync';
@@ -28,7 +26,12 @@ export default function DoctorDashboardScreen({ navigation }) {
   );
 
   const goTab = tab => navigation.getParent()?.navigate(tab);
-  const header = <DashboardHeader subtitle={user.title} />;
+  const openAppointments = when =>
+    navigation.getParent()?.navigate(ROUTES.TAB_APPOINTMENTS, {
+      screen: ROUTES.APPOINTMENT_LIST,
+      params: { when },
+    });
+  const header = <DashboardHeader subtitle={user.title} previewPhoto />;
 
   if (loading && !data) {
     return (
@@ -47,33 +50,38 @@ export default function DoctorDashboardScreen({ navigation }) {
     );
   }
 
-  const { stats, todays, upcoming, weekly } = data;
-  const patientsById = Object.fromEntries(data.patients.map(p => [p.id, p]));
-  const openAppt = a => navigation.navigate(ROUTES.APPOINTMENT_DETAIL, { id: a.id });
+  const { stats, weekly } = data;
 
   return (
     <View style={styles.flex}>
       {header}
       <Screen refreshing={refreshing} onRefresh={refresh} contentStyle={styles.content}>
-        <Card style={styles.hero}>
-          <Text style={styles.heroLabel}>Today's schedule</Text>
-          <Text style={styles.heroValue}>
-            {stats.today} appointment{stats.today === 1 ? '' : 's'}
-          </Text>
-          <Text style={styles.heroSub}>
-            {stats.pending} pending · {stats.today - stats.pending} done
-          </Text>
-        </Card>
+        <Pressable onPress={() => openAppointments('today')}>
+          <Card style={styles.hero}>
+            <Text style={styles.heroLabel}>Today's schedule</Text>
+            <Text style={styles.heroValue}>
+              {stats.today} appointment{stats.today === 1 ? '' : 's'}
+            </Text>
+            <Text style={styles.heroSub}>
+              {stats.pending} pending · {stats.today - stats.pending} done
+            </Text>
+          </Card>
+        </Pressable>
 
         <StatGrid columns={2}>
-          <DashboardStatCard icon={CalendarDays} label="Today's Appointments" value={stats.today} onPress={() => goTab(ROUTES.TAB_APPOINTMENTS)} />
+          <DashboardStatCard
+            icon={CalendarDays}
+            label="Today's Appointments"
+            value={stats.today}
+            onPress={() => openAppointments('today')}
+          />
           <DashboardStatCard
             icon={CalendarClock}
             label="Upcoming Appointments"
             value={stats.upcoming}
             color={colors.info}
             tint={colors.infoLight}
-            onPress={() => goTab(ROUTES.TAB_APPOINTMENTS)}
+            onPress={() => openAppointments('later')}
           />
           <DashboardStatCard
             icon={Users}
@@ -98,23 +106,9 @@ export default function DoctorDashboardScreen({ navigation }) {
             value={stats.pending}
             color={colors.warning}
             tint={colors.warningLight}
-            onPress={() => goTab(ROUTES.TAB_APPOINTMENTS)}
+            onPress={() => openAppointments('today')}
           />
         </View>
-
-        <SectionHeader title="Today's appointments" actionLabel="See all" onAction={() => goTab(ROUTES.TAB_APPOINTMENTS)} />
-        {todays.length ? (
-          todays.map(a => <AppointmentCard key={a.id} appointment={a} patient={patientsById[a.patientId]} onPress={() => openAppt(a)} />)
-        ) : (
-          <EmptyState icon={CalendarDays} title="No appointments today" message="Enjoy the quiet day!" />
-        )}
-
-        <SectionHeader title="Upcoming" />
-        {upcoming.length ? (
-          upcoming.map(a => <AppointmentCard key={a.id} appointment={a} patient={patientsById[a.patientId]} onPress={() => openAppt(a)} />)
-        ) : (
-          <EmptyState icon={CalendarClock} title="No upcoming appointments" />
-        )}
 
         <SectionHeader title="Your week" />
         <Card>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SectionList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { CalendarDays, CalendarPlus } from 'lucide-react-native';
 import {
@@ -7,6 +7,7 @@ import {
   SearchBar,
   ChipFilter,
   AppointmentCard,
+  DoctorAppointmentCard,
   FilterModal,
   LoadingIndicator,
   ErrorState,
@@ -51,11 +52,19 @@ async function loadAppointments(user) {
   };
 }
 
-export default function AppointmentListScreen({ navigation }) {
+export default function AppointmentListScreen({ navigation, route }) {
   const { user, can } = useAuth();
+  const isDoctor = user.role === ROLES.DOCTOR;
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState(() => (isDoctor ? { when: 'all', doctorId: 'all' } : DEFAULT_FILTERS));
+
+  useEffect(() => {
+    const when = route.params?.when;
+    if (!when) return;
+    setFilters(prev => ({ ...prev, when }));
+    setStatus('all');
+  }, [route.params?.when]);
   const [filterOpen, setFilterOpen] = useState(false);
   const { data, loading, error, reload, refresh, refreshing } = useAsync(() => loadAppointments(user), [user.id]);
 
@@ -73,6 +82,8 @@ export default function AppointmentListScreen({ navigation }) {
       if (status !== 'all' && a.status !== status) return false;
       if (filters.when === 'today' && a.date !== today) return false;
       if (filters.when === 'upcoming' && a.date < today) return false;
+      // Dashboard upcoming count is future dates only, excluding today.
+      if (filters.when === 'later' && a.date <= today) return false;
       if (filters.when === 'past' && a.date >= today) return false;
       if (filters.doctorId !== 'all' && String(a.doctorId) !== String(filters.doctorId)) return false;
       if (!q) return true;
@@ -95,7 +106,29 @@ export default function AppointmentListScreen({ navigation }) {
     }));
   }, [data, query, status, filters]);
 
-  const filterActive = filters.when !== DEFAULT_FILTERS.when || filters.doctorId !== DEFAULT_FILTERS.doctorId;
+  const filterDefaults = isDoctor ? { when: 'all', doctorId: 'all' } : DEFAULT_FILTERS;
+  const filterActive = filters.when !== filterDefaults.when || filters.doctorId !== filterDefaults.doctorId;
+
+  const openAppointment = item => {
+    if (isDoctor) {
+      const patientId = patientOf(data, item)?.id || item.patientId;
+      if (patientId) {
+        const params = { id: String(patientId), appointmentId: item.id };
+        const parent = navigation.getParent();
+        if (parent) {
+          parent.navigate(ROUTES.TAB_PATIENTS, {
+            screen: ROUTES.PATIENT_DETAIL,
+            params,
+            initial: false,
+          });
+          return;
+        }
+        navigation.navigate(ROUTES.PATIENT_DETAIL, params);
+        return;
+      }
+    }
+    navigation.navigate(ROUTES.APPOINTMENT_DETAIL, { id: item.id });
+  };
   const title = user.role === ROLES.PATIENT ? 'My Appointments' : 'Appointments';
   const backProps =
     user.role === ROLES.ADMIN ? adminModuleBackProps(navigation) : { back: navigation.canGoBack() };
@@ -105,7 +138,7 @@ export default function AppointmentListScreen({ navigation }) {
       key: 'when',
       title: 'Date',
       options: [
-        { label: 'Upcoming', value: 'upcoming' },
+        { label: 'Upcoming', value: isDoctor ? 'later' : 'upcoming' },
         { label: 'Today', value: 'today' },
         { label: 'Past', value: 'past' },
         { label: 'All', value: 'all' },
@@ -161,14 +194,22 @@ export default function AppointmentListScreen({ navigation }) {
           contentContainerStyle={styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[colors.primary]} />}
           renderSectionHeader={({ section }) => <Text style={styles.sectionTitle}>{section.title}</Text>}
-          renderItem={({ item }) => (
-            <AppointmentCard
-              appointment={item}
-              patient={showPatient ? patientOf(data, item) : undefined}
-              doctor={showDoctor ? doctorOf(data, item) : undefined}
-              onPress={() => navigation.navigate(ROUTES.APPOINTMENT_DETAIL, { id: item.id })}
-            />
-          )}
+          renderItem={({ item }) =>
+            isDoctor ? (
+              <DoctorAppointmentCard
+                appointment={item}
+                patient={patientOf(data, item)}
+                onPress={() => openAppointment(item)}
+              />
+            ) : (
+              <AppointmentCard
+                appointment={item}
+                patient={showPatient ? patientOf(data, item) : undefined}
+                doctor={showDoctor ? doctorOf(data, item) : undefined}
+                onPress={() => openAppointment(item)}
+              />
+            )
+          }
           ListEmptyComponent={
             user.role === ROLES.PATIENT && !data.appointments.length ? (
               <EmptyState
@@ -187,7 +228,7 @@ export default function AppointmentListScreen({ navigation }) {
                 onAction={() => {
                   setQuery('');
                   setStatus('all');
-                  setFilters({ ...DEFAULT_FILTERS, when: 'all' });
+                  setFilters({ ...filterDefaults, when: 'all' });
                 }}
               />
             )
@@ -199,7 +240,7 @@ export default function AppointmentListScreen({ navigation }) {
         visible={filterOpen}
         onClose={() => setFilterOpen(false)}
         values={filters}
-        defaults={DEFAULT_FILTERS}
+        defaults={filterDefaults}
         onApply={setFilters}
         sections={filterSections}
       />

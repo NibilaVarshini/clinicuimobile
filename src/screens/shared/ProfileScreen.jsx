@@ -64,7 +64,14 @@ export default function ProfileScreen({ navigation }) {
       <AppHeader title="My Profile" back={!isTabRoot} large={isTabRoot} />
       <Screen>
         <Card style={styles.hero}>
-          <Avatar name={user.name} size={84} />
+          <PrimaryButton
+            title="Edit"
+            variant="soft"
+            size="sm"
+            onPress={() => navigation.navigate(ROUTES.EDIT_PROFILE)}
+            style={styles.editBtn}
+          />
+          <Avatar name={user.name} uri={user.profileImage || user.profile_image} size={84} />
           <Text style={styles.name}>{user.name}</Text>
           <Text style={styles.title}>{user.title}</Text>
           <View style={styles.rolePill}>
@@ -111,16 +118,19 @@ export default function ProfileScreen({ navigation }) {
           <>
             <SectionHeader title="Professional details" />
             <Card>
-              <InfoRow icon={Briefcase} label="Specialisation" value={record.specialization} />
-              <InfoRow icon={BadgeCheck} label="Qualification" value={record.qualification} />
-              <InfoRow label="Experience" value={`${record.experienceYears} years`} last />
+              <InfoRow icon={Briefcase} label="Specialisation" value={user.specialization || record.specialization} />
+              <InfoRow icon={BadgeCheck} label="Qualification" value={user.qualification || record.qualification} />
+              <InfoRow
+                label="Experience"
+                value={`${user.experienceYears ?? record.experienceYears} years`}
+                last={!user.registrationNumber && !record.registrationNumber}
+              />
+              {user.registrationNumber || record.registrationNumber ? (
+                <InfoRow label="Registration" value={user.registrationNumber || record.registrationNumber} last />
+              ) : null}
             </Card>
 
-            <SectionHeader
-              title="Weekly schedule"
-              actionLabel="Edit"
-              onAction={() => navigation.navigate(ROUTES.EDIT_DOCTOR_SCHEDULE, { id: user.doctorId })}
-            />
+            <SectionHeader title="Weekly schedule" />
             <Card>
               {WEEK_ORDER.filter(d => isWorkingDay(record.week[d])).length ? (
                 WEEK_ORDER.filter(d => isWorkingDay(record.week[d])).map((d, i, days) => (
@@ -170,6 +180,11 @@ const styles = StyleSheet.create({
   hero: {
     alignItems: 'center',
     paddingVertical: spacing.xxl,
+  },
+  editBtn: {
+    alignSelf: 'flex-end',
+    marginBottom: spacing.md,
+    minWidth: 88,
   },
   name: {
     ...typography.h2,

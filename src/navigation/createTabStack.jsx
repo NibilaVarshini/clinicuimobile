@@ -2,6 +2,7 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { ROUTES } from './routes';
 import ProfileScreen from '../screens/shared/ProfileScreen';
+import EditProfileScreen from '../screens/shared/EditProfileScreen';
 import PatientDetailScreen from '../screens/shared/PatientDetailScreen';
 import DoctorDetailScreen from '../screens/shared/DoctorDetailScreen';
 import AppointmentDetailScreen from '../screens/shared/AppointmentDetailScreen';
@@ -34,6 +35,7 @@ import AppointmentListScreen from '../screens/shared/AppointmentListScreen';
 // Detail and create screens every tab can push on top of itself.
 const SHARED_SCREENS = [
   [ROUTES.PROFILE, ProfileScreen],
+  [ROUTES.EDIT_PROFILE, EditProfileScreen],
   [ROUTES.PATIENT_LIST, PatientListScreen],
   [ROUTES.DOCTOR_LIST, DoctorListScreen],
   [ROUTES.APPOINTMENT_LIST, AppointmentListScreen],

@@ -20,8 +20,10 @@ import {
 } from 'lucide-react-native';
 import { AppHeader, Screen, Card, Avatar, SectionHeader } from '../../components';
 import useAuth from '../../hooks/useAuth';
+import useAsync from '../../hooks/useAsync';
 import useConfirm from '../../hooks/useConfirm';
 import useToast from '../../hooks/useToast';
+import doctorService from '../../services/doctorService';
 import { ROLES, ROLE_LABELS } from '../../constants/roles';
 import { CLINIC } from '../../constants/config';
 import { ROUTES } from '../../navigation/routes';
@@ -50,6 +52,10 @@ export default function MoreScreen({ navigation }) {
   const { user, logout } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
+  const { data: doctor } = useAsync(
+    () => (user.role === ROLES.DOCTOR && user.doctorId ? doctorService.get(user.doctorId).catch(() => null) : Promise.resolve(null)),
+    [user.role, user.doctorId],
+  );
 
   const handleLogout = async () => {
     const ok = await confirm({
@@ -74,30 +80,57 @@ export default function MoreScreen({ navigation }) {
 
   return (
     <View style={styles.flex}>
-      <AppHeader title="More" large />
+      <AppHeader
+        title="More"
+        large
+        back={user.role === ROLES.DOCTOR}
+        onBack={() => navigation.getParent()?.navigate(ROUTES.TAB_DASHBOARD)}
+      />
       <Screen>
-        <Card onPress={() => navigation.navigate(ROUTES.PROFILE)} style={styles.profile}>
-          <Avatar name={user.name} size={56} />
-          <View style={styles.profileText}>
-            <Text style={styles.profileName}>{user.name}</Text>
-            <Text style={styles.profileSub}>
-              {ROLE_LABELS[user.role]} · {user.email}
-            </Text>
+        <Card style={styles.profile}>
+          <View style={styles.avatarRing}>
+            <Avatar name={user.name} uri={user.profileImage || user.profile_image} size={84} />
           </View>
-          <ChevronRight size={20} color={colors.textMuted} />
+          <Text style={styles.profileName}>{user.name}</Text>
+          <Text style={styles.profileRole}>
+            {ROLE_LABELS[user.role]}
+            {user.specialization || doctor?.specialization
+              ? `  ·  ${user.specialization || doctor.specialization}`
+              : ''}
+          </Text>
+          {user.phone ? <Text style={styles.profileMeta}>{user.phone}</Text> : null}
+          {user.qualification || doctor?.qualification ? (
+            <View style={styles.metaPill}>
+              <Text style={styles.metaPillText}>
+                {[user.qualification || doctor.qualification, user.experienceYears ?? doctor?.experienceYears]
+                  .filter(v => v !== '' && v != null)
+                  .map((v, i) => (i === 1 ? `${v} yrs exp` : v))
+                  .join('  ·  ')}
+              </Text>
+            </View>
+          ) : user.email ? (
+            <Text style={styles.profileMeta}>{user.email}</Text>
+          ) : null}
         </Card>
 
         <SectionHeader title="Account" />
         <Card padded={false}>
+          <MenuItem
+            icon={CircleUser}
+            label="My profile"
+            sub="Personal and contact details"
+            onPress={() => navigation.navigate(ROUTES.PROFILE)}
+            last={!(user.role === ROLES.DOCTOR && user.doctorId != null)}
+          />
           {user.role === ROLES.DOCTOR && user.doctorId != null ? (
             <MenuItem
               icon={CalendarClock}
               label="My schedule"
               sub="Working days and hours"
               onPress={() => navigation.navigate(ROUTES.EDIT_DOCTOR_SCHEDULE, { id: user.doctorId })}
+              last
             />
           ) : null}
-          <MenuItem icon={CircleUser} label="My profile" sub="Personal and contact details" onPress={() => navigation.navigate(ROUTES.PROFILE)} last />
         </Card>
 
         {user.role === ROLES.ADMIN ? (
@@ -191,19 +224,49 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   profile: {
-    flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.xl,
   },
-  profileText: {
-    flex: 1,
-    marginHorizontal: spacing.md,
+  avatarRing: {
+    padding: 4,
+    borderRadius: 48,
+    borderWidth: 2,
+    borderColor: colors.primaryLight,
+    backgroundColor: colors.secondary,
+    marginBottom: spacing.md,
   },
   profileName: {
-    ...typography.h3,
+    ...typography.h2,
+    fontWeight: '800',
+    textAlign: 'center',
   },
-  profileSub: {
-    ...typography.caption,
-    marginTop: 2,
+  profileRole: {
+    marginTop: spacing.xs,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.primaryDark,
+    textAlign: 'center',
+  },
+  profileMeta: {
+    marginTop: 4,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  metaPill: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.secondary,
+  },
+  metaPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primaryDark,
+    textAlign: 'center',
   },
   item: {
     flexDirection: 'row',

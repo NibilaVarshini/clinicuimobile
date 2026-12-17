@@ -1,6 +1,8 @@
 export { default as AppHeader, HeaderIconButton } from './AppHeader';
 export { default as AppointmentCard } from './AppointmentCard';
+export { default as DoctorAppointmentCard } from './DoctorAppointmentCard';
 export { default as Avatar } from './Avatar';
+export { default as PhotoViewer } from './PhotoViewer';
 export { default as Card } from './Card';
 export { default as ChipFilter } from './ChipFilter';
 export { default as ConfirmationDialog } from './ConfirmationDialog';
@@ -17,6 +19,7 @@ export { default as InfoRow } from './InfoRow';
 export { default as LoadingIndicator } from './LoadingIndicator';
 export { default as PatientCard } from './PatientCard';
 export { default as PrescriptionCard } from './PrescriptionCard';
+export { default as RecordTable } from './RecordTable';
 export { default as PrimaryButton } from './PrimaryButton';
 export { default as Screen } from './Screen';
 export { default as SearchBar } from './SearchBar';

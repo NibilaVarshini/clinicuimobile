@@ -24,6 +24,7 @@
     "react-hook-form": "^7.93.0",
     "react-native": "0.89.0",
     "react-native-calendars": "^1.1314.0",
+    "react-native-image-picker": "^8.3.0",
     "react-native-safe-area-context": "^5.5.2",
     "react-native-screens": "^4.31.0",
     "react-native-svg": "^15.16.2",
