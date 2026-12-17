@@ -27,6 +27,8 @@ import consultationService, { CONSULTATION_STATUS } from '../../services/consult
 import prescriptionService from '../../services/prescriptionService';
 import doctorService from '../../services/doctorService';
 import treatmentService from '../../services/treatmentService';
+import { createCharge, listChargesByPatient } from '../../services/patientChargeService';
+import { rupees } from '../admin/adminFormat';
 import { PERMISSIONS } from '../../constants/permissions';
 import { ROLES } from '../../constants/roles';
 import { APPOINTMENT_STATUS } from '../../constants/appointmentStatus';
@@ -58,6 +60,12 @@ const FIELD_COLUMNS = [
 ];
 const EMPTY_FOLLOW_UP = { date: '', findings: '', nextDate: '', remarks: '' };
 const EMPTY_REEVAL = { date: '', pain: '', findings: '', plan: '' };
+const EMPTY_PAYMENT = { treatment: '', amount: '' };
+const PAYMENT_COLUMNS = [
+  { key: 'treatment', label: 'Treatment', flex: 1.4 },
+  { key: 'amount', label: 'Amount', flex: 0.8 },
+  { key: 'status', label: 'Status', flex: 0.8 },
+];
 
 const INACTIVE = [APPOINTMENT_STATUS.CANCELLED, APPOINTMENT_STATUS.NO_SHOW, APPOINTMENT_STATUS.COMPLETED];
 
@@ -152,24 +160,28 @@ export default function PatientDetailScreen({ navigation, route }) {
   const canSeeClinical = can(PERMISSIONS.CONSULTATION_VIEW);
   const canSeeRx = can(PERMISSIONS.PRESCRIPTION_VIEW);
   const canAdd = user.role === ROLES.DOCTOR;
+  const canSeePayments = user.role === ROLES.DOCTOR || user.role === ROLES.RECEPTIONIST || user.role === ROLES.ADMIN;
+  const canCollect = user.role === ROLES.RECEPTIONIST;
   const [extras, setExtras] = useState(EMPTY_EXTRAS);
   const [assessment, setAssessment] = useState(EMPTY_ASSESSMENT);
   const [addKind, setAddKind] = useState(null);
   const [draft, setDraft] = useState('');
   const [formDraft, setFormDraft] = useState(EMPTY_ASSESSMENT);
   const [rowDraft, setRowDraft] = useState(EMPTY_FOLLOW_UP);
+  const [paymentDraft, setPaymentDraft] = useState(EMPTY_PAYMENT);
 
   const { data, loading, error, reload } = useDetail(route, async id => {
     if (user.role === ROLES.PATIENT && String(id) !== String(user.patientId)) {
       throw new Error('You do not have access to this record.');
     }
-    const [patient, appointments, consultations, prescriptions, doctors, treatments] = await Promise.all([
+    const [patient, appointments, consultations, prescriptions, doctors, treatments, charges] = await Promise.all([
       patientService.get(id),
       appointmentService.listByPatient(id).catch(() => []),
       canSeeClinical ? consultationService.listByPatient(id).catch(() => []) : Promise.resolve([]),
       canSeeRx ? prescriptionService.listByPatient(id).catch(() => []) : Promise.resolve([]),
       doctorService.list().catch(() => []),
       canSeeClinical ? treatmentService.listByPatient(id).catch(() => []) : Promise.resolve([]),
+      canSeePayments ? listChargesByPatient(id).catch(() => []) : Promise.resolve([]),
     ]);
     return {
       patient,
@@ -177,6 +189,7 @@ export default function PatientDetailScreen({ navigation, route }) {
       consultations: consultations || [],
       prescriptions: prescriptions || [],
       treatments: asTreatments(treatments),
+      charges: charges || [],
       doctorsById: Object.fromEntries((doctors || []).map(d => [d.id, d])),
     };
   });
@@ -282,7 +295,43 @@ export default function PatientDetailScreen({ navigation, route }) {
     toast.success('Saved');
   };
 
+  const openPayment = () => {
+    setPaymentDraft({
+      treatment: assessment.treatment?.plan || diagnosisText || '',
+      amount: '',
+    });
+    setAddKind('payment');
+  };
+
+  const collectCharge = charge => {
+    navigation.getParent()?.navigate(ROUTES.TAB_PAYMENTS, {
+      screen: ROUTES.RECEPTIONIST_COLLECT_PAYMENT,
+      params: { patientId: patient.id, visitType: 'treatment', chargeId: charge.id },
+    });
+  };
+
   const saveDraft = async () => {
+    if (addKind === 'payment') {
+      try {
+        await createCharge({
+          patientId: patient.id,
+          patientName: patient.name,
+          patientCode: patient.patientCode,
+          patientPhone: patient.phone || '',
+          doctorId: user.doctorId || null,
+          doctorName: user.name || '',
+          treatment: paymentDraft.treatment,
+          amount: paymentDraft.amount,
+        });
+        setAddKind(null);
+        setPaymentDraft(EMPTY_PAYMENT);
+        toast.success('Payment sent to reception');
+        await reload();
+      } catch (e) {
+        toast.error(e.message || 'Could not add the payment');
+      }
+      return;
+    }
     if (addKind === 'treatment') {
       if (!formDraft.treatment?.goalType) {
         toast.error('Select short term goal or long term goal');
@@ -362,7 +411,7 @@ export default function PatientDetailScreen({ navigation, route }) {
     );
   }
 
-  const { patient, appointments, consultations, prescriptions, treatments, doctorsById } = data;
+  const { patient, appointments, consultations, prescriptions, treatments, charges, doctorsById } = data;
   const assigned = doctorsById[patient.assignedDoctorId];
   const allergies = patient.allergies || [];
   const emergency = patient.emergencyContact || {};
@@ -403,6 +452,12 @@ export default function PatientDetailScreen({ navigation, route }) {
   const latestVitals = latestConsult?.vitals || {};
   const complaintsText = assessment.complaints || issues.join(', ');
   const diagnosisText = assessment.diagnosis || latestConsult?.diagnosis || '';
+  const paymentRows = (charges || []).map(charge => ({
+    id: charge.id,
+    treatment: charge.treatment,
+    amount: rupees(charge.amount),
+    status: charge.status || 'Pending',
+  }));
   const observationFromConsult = latestConsult?.observations || '';
   const testingFromConsult = [
     latestConsult?.mobility?.rangeOfMotion,
@@ -559,6 +614,20 @@ export default function PatientDetailScreen({ navigation, route }) {
           ]}
         />
 
+        {canSeePayments && !canSeeClinical ? (
+          <>
+            <SectionHeader title="Payment" />
+            <RecordTable fit columns={PAYMENT_COLUMNS} rows={paymentRows} empty="No treatment payments yet." />
+            {canCollect && (charges || []).some(charge => charge.status !== 'Paid') ? (
+              <PrimaryButton
+                title="Collect pending payment"
+                onPress={() => collectCharge((charges || []).find(charge => charge.status !== 'Paid'))}
+                style={styles.collectBtn}
+              />
+            ) : null}
+          </>
+        ) : null}
+
         {canSeeClinical ? (
           <>
             <SectionHeader title="Complaints" onAdd={canAdd ? () => openAdd('complaints') : undefined} />
@@ -640,6 +709,13 @@ export default function PatientDetailScreen({ navigation, route }) {
               rows={treatmentDayRows}
               empty="No treatment days selected."
             />
+
+            {canSeePayments ? (
+              <>
+                <SectionHeader title="Payment" onAdd={canAdd ? openPayment : undefined} />
+                <RecordTable fit columns={PAYMENT_COLUMNS} rows={paymentRows} empty="No treatment payments yet." />
+              </>
+            ) : null}
 
             <SectionHeader title="Re-evaluation" onAdd={canAdd ? () => openAdd('reevaluation') : undefined} />
             <RecordTable
@@ -791,7 +867,9 @@ export default function PatientDetailScreen({ navigation, route }) {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              {addKind === 'treatment'
+              {addKind === 'payment'
+                ? 'Add payment'
+                : addKind === 'treatment'
                 ? 'Add treatment'
                 : addKind === 'followUp'
                   ? 'Add follow up'
@@ -799,7 +877,24 @@ export default function PatientDetailScreen({ navigation, route }) {
                     ? 'Add re-evaluation'
                     : ASSESSMENT_FORMS[addKind]?.title || (addKind === 'note' ? 'Add note' : 'Add details')}
             </Text>
-            {addKind === 'treatment' ? (
+            {addKind === 'payment' ? (
+              <>
+                <CustomTextInput
+                  label="Treatment"
+                  value={paymentDraft.treatment}
+                  onChangeText={value => setPaymentDraft(current => ({ ...current, treatment: value }))}
+                  placeholder="Treatment related to this payment"
+                  multiline
+                />
+                <CustomTextInput
+                  label="Amount"
+                  value={paymentDraft.amount}
+                  onChangeText={value => setPaymentDraft(current => ({ ...current, amount: value }))}
+                  placeholder="Amount in rupees"
+                  keyboardType="numeric"
+                />
+              </>
+            ) : addKind === 'treatment' ? (
               <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
                 <CustomDropdown
                   label="Goal"
@@ -1136,6 +1231,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   blockGap: {
+    marginTop: spacing.md,
+  },
+  collectBtn: {
     marginTop: spacing.md,
   },
   dayHint: {

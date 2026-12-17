@@ -59,7 +59,7 @@ export default function PatientListScreen({ navigation }) {
         title={title}
         subtitle={data ? `${data.length} total` : undefined}
         large
-        back={user.role === ROLES.DOCTOR}
+        back={user.role === ROLES.DOCTOR || user.role === ROLES.RECEPTIONIST}
         onBack={() => navigation.getParent()?.navigate(ROUTES.TAB_DASHBOARD)}
         right={
           can(PERMISSIONS.PATIENT_CREATE) ? (

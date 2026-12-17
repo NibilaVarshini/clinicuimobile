@@ -147,7 +147,7 @@ export default function AdminDashboardScreen({ navigation }) {
     {
       icon: Printer,
       label: 'Printouts',
-      sub: 'Template & history',
+      sub: 'Template, bills & history',
       color: colors.warning,
       tint: colors.warningLight,
       onPress: () => navigation.navigate(ROUTES.ADMIN_PRINTOUTS),
