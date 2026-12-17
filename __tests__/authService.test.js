@@ -4,7 +4,8 @@ import * as authService from '../src/services/authService';
 
 jest.mock('../src/services/apiClient', () => ({
   __esModule: true,
-  default: { post: jest.fn(), get: jest.fn() },
+  default: { post: jest.fn(), get: jest.fn(), put: jest.fn() },
+  postFile: jest.fn(),
   setAuthToken: jest.fn(),
   setUnauthorizedHandler: jest.fn(),
   setRefreshHandler: jest.fn(),
@@ -199,4 +200,39 @@ test('a saved session keeps its server id; an old guessed one is flagged for ref
   const legacy = authService.normalizeUser({ id: '21', name: 'Asha', role: 'patient', patientId: '21' }, token);
   expect(legacy.patientId).toBeUndefined();
   expect(authService.needsProfileId(legacy)).toBe(true);
+});
+
+test('toUpdateMePayload sends snake_case and doctor fields only for doctors', () => {
+  const changes = { name: ' Dr Asha ', phone: '9876543210', specialization: 'Sports', experienceYears: '7', registrationNumber: '' };
+  expect(authService.toUpdateMePayload(changes, 'doctor')).toEqual({
+    full_name: 'Dr Asha',
+    phone: '9876543210',
+    specialization: 'Sports',
+    experience_years: 7,
+  });
+  expect(authService.toUpdateMePayload(changes, 'patient')).toEqual({ full_name: 'Dr Asha', phone: '9876543210' });
+});
+
+test('userFromMe lifts the doctor profile and photo', () => {
+  const token = jwt({ user_id: 4, sub: '4', email: 'doc@clinic.in', roles: ['Doctor'], active_role: 'Doctor' });
+  const user = authService.userFromMe(
+    {
+      user_id: 4,
+      full_name: 'Dr Asha',
+      email: 'doc@clinic.in',
+      roles: ['Doctor'],
+      active_role: 'Doctor',
+      profile_image: 'https://blob.test/a.jpg',
+      profiles: { doctor: { specialization: 'Sports', qualification: 'MPT', experience_years: 7, registration_number: 'R-1' } },
+    },
+    token,
+  );
+  expect(user).toMatchObject({
+    name: 'Dr Asha',
+    specialization: 'Sports',
+    qualification: 'MPT',
+    experienceYears: 7,
+    registrationNumber: 'R-1',
+    profileImage: 'https://blob.test/a.jpg',
+  });
 });

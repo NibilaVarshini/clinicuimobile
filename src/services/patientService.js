@@ -51,8 +51,7 @@ export function fromApi(row) {
     registeredOn: isoDate(row.registered_at ?? row.created_at ?? row.registeredOn),
     profileImage: row.profile_image ?? row.profileImage,
     allergies: row.allergies ?? [],
-    medicalHistory: row.medicalHistory ?? [],
-    documents: row.documents ?? [],
+    medicalHistory: row.medical_history ?? row.medicalHistory ?? [],
   };
 }
 

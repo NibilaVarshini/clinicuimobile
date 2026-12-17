@@ -19,6 +19,14 @@ export async function removeItem(key) {
   await AsyncStorage.removeItem(PREFIX + key);
 }
 
+/** Removes every key that starts with one of `prefixes` (without the app prefix). */
+export async function removeByPrefix(prefixes) {
+  const keys = await AsyncStorage.getAllKeys();
+  const doomed = keys.filter(key => prefixes.some(prefix => key.startsWith(PREFIX + prefix)));
+  if (doomed.length) await AsyncStorage.multiRemove(doomed);
+  return doomed.length;
+}
+
 export const STORAGE_KEYS = {
   SESSION: 'session',
 };

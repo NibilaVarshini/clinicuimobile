@@ -5,8 +5,11 @@ import { Pencil, X } from 'lucide-react-native';
 import Avatar from './Avatar';
 import { colors, spacing } from '../theme';
 
-/** Full-screen profile photo, in the same style as a chat app preview. */
-export default function PhotoViewer({ visible, name, uri, onClose, onEdit }) {
+/**
+ * Full-screen photo, in the same style as a chat app preview. Pass `uri` for a
+ * plain image, or `source` ({ uri, headers }) for one that needs the bearer token.
+ */
+export default function PhotoViewer({ visible, name, uri, source, onClose, onEdit }) {
   const insets = useSafeAreaInsets();
 
   return (
@@ -27,8 +30,8 @@ export default function PhotoViewer({ visible, name, uri, onClose, onEdit }) {
           ) : null}
         </View>
         <Pressable style={styles.body} onPress={onClose} accessibilityLabel="Close photo">
-          {uri ? (
-            <Image source={{ uri }} style={styles.photo} resizeMode="contain" />
+          {source?.uri || uri ? (
+            <Image source={source?.uri ? source : { uri }} style={styles.photo} resizeMode="contain" />
           ) : (
             <Avatar name={name} size={220} />
           )}

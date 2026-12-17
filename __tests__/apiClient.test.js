@@ -1,5 +1,5 @@
 /* eslint-env jest */
-import { errorMessage } from '../src/services/apiClient';
+import { errorMessage, isSignInCall } from '../src/services/apiClient';
 import { API_BASE_URL } from '../src/constants/config';
 
 test('explains when the server cannot be reached', () => {
@@ -53,4 +53,12 @@ test('lists the Express/Joi validation errors instead of the generic message', (
     },
   };
   expect(errorMessage(error)).toBe('blood_group is required\naddress is required');
+});
+
+test('only sign-in calls skip the token refresh; /auth/me refreshes', () => {
+  expect(isSignInCall('/auth/login')).toBe(true);
+  expect(isSignInCall('auth/refresh-token')).toBe(true);
+  expect(isSignInCall('/auth/me')).toBe(false);
+  expect(isSignInCall('/auth/me/photo')).toBe(false);
+  expect(isSignInCall('/patients/1')).toBe(false);
 });

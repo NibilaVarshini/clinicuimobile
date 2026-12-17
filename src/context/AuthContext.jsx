@@ -1,23 +1,28 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as authService from '../services/authService';
 import { setAuthToken, setRefreshHandler, setUnauthorizedHandler } from '../services/apiClient';
-import { getItem, setItem, removeItem, STORAGE_KEYS } from '../utils/storage';
+import { getItem, setItem, removeItem, removeByPrefix, STORAGE_KEYS } from '../utils/storage';
 import { hasPermission } from '../constants/permissions';
 
 export const AuthContext = createContext(null);
 
 // Keys left behind by the on-device sample database of earlier builds.
 const LEGACY_KEYS = ['mockDb', 'mockDbVersion'];
+// Patient charts used to be kept on the phone; they now live on the server.
+const LEGACY_PREFIXES = ['patientAssessment:', 'patientExtras:'];
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [restoring, setRestoring] = useState(true);
   const refreshTokenRef = useRef(null);
+  // The live access token: a request can refresh it while saveProfile is running.
+  const tokenRef = useRef(null);
 
   const clearSession = useCallback(async () => {
     setAuthToken(null);
     refreshTokenRef.current = null;
+    tokenRef.current = null;
     setUser(null);
     setToken(null);
     await removeItem(STORAGE_KEYS.SESSION);
@@ -26,6 +31,7 @@ export function AuthProvider({ children }) {
   const startSession = useCallback(async session => {
     setAuthToken(session.token);
     refreshTokenRef.current = session.refreshToken || null;
+    tokenRef.current = session.token;
     await setItem(STORAGE_KEYS.SESSION, {
       token: session.token,
       refreshToken: session.refreshToken || null,
@@ -40,7 +46,10 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      await Promise.all(LEGACY_KEYS.map(key => removeItem(key).catch(() => {})));
+      await Promise.all([
+        ...LEGACY_KEYS.map(key => removeItem(key).catch(() => {})),
+        removeByPrefix(LEGACY_PREFIXES).catch(() => {}),
+      ]);
       const session = await getItem(STORAGE_KEYS.SESSION);
       if (session?.token && session?.user) {
         let restored = null;
@@ -117,14 +126,42 @@ export function AuthProvider({ children }) {
     [user, token],
   );
 
+  /**
+   * Saves the signed-in user's own profile on the server: the photo first
+   * (POST /auth/me/photo) when one was picked, then the fields (PUT /auth/me)
+   * when any were given. The server's answer replaces the stored user.
+   * @param {object} changes   name, phone and, for doctors, the professional fields
+   * @param {object} [photo]   { uri, type, fileName } from the image picker
+   */
+  const saveProfile = useCallback(
+    async (changes = {}, photo = null) => {
+      let next = { ...user };
+      if (photo) {
+        next.profileImage = await authService.uploadPhoto(photo);
+      }
+      if (Object.keys(changes).length) {
+        const fromServer = await authService.updateMe(changes, user.role, tokenRef.current);
+        next = { ...next, ...fromServer, profileImage: fromServer.profileImage ?? next.profileImage };
+      }
+      setUser(next);
+      await setItem(STORAGE_KEYS.SESSION, {
+        token: tokenRef.current,
+        refreshToken: refreshTokenRef.current,
+        user: next,
+      });
+      return next;
+    },
+    [user],
+  );
+
   const can = useCallback(
     permission => (user ? hasPermission(user.role, permission) : false),
     [user],
   );
 
   const value = useMemo(
-    () => ({ user, token, restoring, login, register, logout, updateUser, can }),
-    [user, token, restoring, login, register, logout, updateUser, can],
+    () => ({ user, token, restoring, login, register, logout, updateUser, saveProfile, can }),
+    [user, token, restoring, login, register, logout, updateUser, saveProfile, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

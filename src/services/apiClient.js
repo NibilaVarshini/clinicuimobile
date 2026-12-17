@@ -18,6 +18,20 @@ export function setAuthToken(token) {
   authToken = token;
 }
 
+/** The current access token, for requests made outside axios (e.g. an <Image> source). */
+export function getAuthToken() {
+  return authToken;
+}
+
+const API_ORIGIN = (API_BASE_URL.match(/^https?:\/\/[^/]+/) || [''])[0];
+
+/** Turns an API path such as /api/v1/patients/12/documents/5/file into a full URL. */
+export function absoluteUrl(path) {
+  if (!path) return '';
+  if (/^https?:\/\//.test(path)) return path;
+  return `${API_ORIGIN}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
 /** AuthContext registers a logout callback for 401 responses. */
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler;
@@ -77,6 +91,33 @@ export function errorMessage(error) {
   return error.message || 'Something went wrong';
 }
 
+const AUTH_CALL = /^\/?auth\/(login|register|refresh-token|forgot-password|verify-otp|reset-password|logout)\b/;
+
+/** Exported for tests. */
+export const isSignInCall = url => AUTH_CALL.test(url || '');
+
+/**
+ * multipart/form-data upload of one file (field "file") plus text fields.
+ * `file` is { uri, type, fileName } from the image picker.
+ */
+export function postFile(url, file, fields = {}) {
+  const form = new FormData();
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') form.append(key, String(value));
+  });
+  form.append('file', {
+    uri: file.uri,
+    type: file.type || 'image/jpeg',
+    name: file.fileName || `upload.${(file.type || 'image/jpeg').split('/')[1] || 'jpg'}`,
+  });
+  // React Native's networking adds the boundary; axios must not serialise the FormData.
+  return apiClient.post(url, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    transformRequest: data => data,
+    timeout: Math.max(API_TIMEOUT, 60000),
+  });
+}
+
 apiClient.interceptors.request.use(config => {
   if (authToken) {
     config.headers.Authorization = `Bearer ${authToken}`;
@@ -89,9 +130,10 @@ apiClient.interceptors.response.use(
   async error => {
     const status = error.response?.status;
     const config = error.config;
-    // A 401 from an auth call (wrong password, bad reset code) is not an
-    // expired session, so it must not log the user out.
-    const isAuthCall = /^\/?auth\//.test(config?.url || '');
+    // A 401 from a sign-in call (wrong password, bad reset code) is not an
+    // expired session, so it must not log the user out. Signed-in calls under
+    // /auth (/auth/me, /auth/me/photo) do refresh like any other request.
+    const isAuthCall = AUTH_CALL.test(config?.url || '');
     if (status === 401 && !isAuthCall) {
       // The access token is short-lived: refresh it once and retry the request.
       if (config && !config._retried && refreshHandler && (await refreshOnce())) {

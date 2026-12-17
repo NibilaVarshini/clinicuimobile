@@ -18,6 +18,7 @@ import {
   PrimaryButton,
   RecordTable,
 } from '../../components';
+import PhotoViewer from '../../components/PhotoViewer';
 import useAuth from '../../hooks/useAuth';
 import useToast from '../../hooks/useToast';
 import useDetail from './useDetail';
@@ -27,14 +28,14 @@ import consultationService, { CONSULTATION_STATUS } from '../../services/consult
 import prescriptionService from '../../services/prescriptionService';
 import doctorService from '../../services/doctorService';
 import treatmentService from '../../services/treatmentService';
+import patientChartService, { parseList } from '../../services/patientChartService';
 import { PERMISSIONS } from '../../constants/permissions';
 import { ROLES } from '../../constants/roles';
 import { APPOINTMENT_STATUS } from '../../constants/appointmentStatus';
 import { ROUTES } from '../../navigation/routes';
 import { colors, radius, spacing, typography } from '../../theme';
 import { ageFromDOB, formatDate, formatTime, todayISO } from '../../utils/date';
-import { getItem, setItem } from '../../utils/storage';
-import pickProfilePhoto from '../../utils/pickProfilePhoto';
+import { pickPhotoAsset } from '../../utils/pickProfilePhoto';
 import {
   ASSESSMENT_FORMS,
   EMPTY_ASSESSMENT,
@@ -48,9 +49,11 @@ import {
   writePath,
 } from '../../utils/patientAssessment';
 
-const EMPTY_EXTRAS = { issues: [], medicalHistory: [], notes: [], documents: [], suggestedTreatment: '' };
-const extrasKey = id => `patientExtras:${id}`;
-const assessmentKey = id => `patientAssessment:${id}`;
+/** The patient chart (assessment, rows, notes, documents) comes from GET /patients/:id/chart. */
+const EMPTY_CHART = { assessment: EMPTY_ASSESSMENT, version: 0, reevaluations: [], followUps: [], notes: [], documents: [] };
+
+/** Re-evaluations and follow-ups are shown oldest first, as the API returns them. */
+const byDateThenId = (x, y) => (x.date || '').localeCompare(y.date || '') || Number(x.id) - Number(y.id);
 
 const FIELD_COLUMNS = [
   { key: 'field', label: 'Field', flex: 1.1 },
@@ -152,8 +155,14 @@ export default function PatientDetailScreen({ navigation, route }) {
   const canSeeClinical = can(PERMISSIONS.CONSULTATION_VIEW);
   const canSeeRx = can(PERMISSIONS.PRESCRIPTION_VIEW);
   const canAdd = user.role === ROLES.DOCTOR;
-  const [extras, setExtras] = useState(EMPTY_EXTRAS);
-  const [assessment, setAssessment] = useState(EMPTY_ASSESSMENT);
+  // Receptionists have no access to clinical data (the API answers 403).
+  const canLoadChart = canSeeClinical && user.role !== ROLES.RECEPTIONIST;
+  const patientId = route.params?.id;
+  const [chart, setChart] = useState(EMPTY_CHART);
+  const assessment = chart.assessment;
+  const [saving, setSaving] = useState(false);
+  const [medicalDraft, setMedicalDraft] = useState({ allergies: '', history: '' });
+  const [viewDoc, setViewDoc] = useState(null);
   const [addKind, setAddKind] = useState(null);
   const [draft, setDraft] = useState('');
   const [formDraft, setFormDraft] = useState(EMPTY_ASSESSMENT);
@@ -163,13 +172,20 @@ export default function PatientDetailScreen({ navigation, route }) {
     if (user.role === ROLES.PATIENT && String(id) !== String(user.patientId)) {
       throw new Error('You do not have access to this record.');
     }
-    const [patient, appointments, consultations, prescriptions, doctors, treatments] = await Promise.all([
+    const [patient, appointments, consultations, prescriptions, doctors, treatments, chartResult] = await Promise.all([
       patientService.get(id),
       appointmentService.listByPatient(id).catch(() => []),
       canSeeClinical ? consultationService.listByPatient(id).catch(() => []) : Promise.resolve([]),
       canSeeRx ? prescriptionService.listByPatient(id).catch(() => []) : Promise.resolve([]),
       doctorService.list().catch(() => []),
       canSeeClinical ? treatmentService.listByPatient(id).catch(() => []) : Promise.resolve([]),
+      // A chart failure must not hide the rest of the patient record.
+      canLoadChart
+        ? patientChartService
+            .getChart(id)
+            .then(loaded => ({ chart: loaded, chartError: '' }))
+            .catch(e => ({ chart: null, chartError: e.message || 'Could not load the patient chart' }))
+        : Promise.resolve({ chart: null, chartError: '' }),
     ]);
     return {
       patient,
@@ -178,31 +194,34 @@ export default function PatientDetailScreen({ navigation, route }) {
       prescriptions: prescriptions || [],
       treatments: asTreatments(treatments),
       doctorsById: Object.fromEntries((doctors || []).map(d => [d.id, d])),
+      chart: chartResult.chart,
+      chartError: chartResult.chartError,
     };
   });
 
+  // Every (re)load replaces the chart with what the server has.
   useEffect(() => {
-    const id = route.params?.id;
-    if (!id) return undefined;
-    let cancelled = false;
-    Promise.all([getItem(extrasKey(id), EMPTY_EXTRAS), getItem(assessmentKey(id), EMPTY_ASSESSMENT)]).then(
-      ([savedExtras, savedAssessment]) => {
-        if (cancelled) return;
-        setExtras({ ...EMPTY_EXTRAS, ...(savedExtras || {}) });
-        setAssessment(mergeAssessment(savedAssessment));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [route.params?.id]);
+    setChart(data?.chart || EMPTY_CHART);
+  }, [data]);
 
-  const saveExtras = async next => {
-    setExtras(next);
-    if (route.params?.id) await setItem(extrasKey(route.params.id), next);
+  /** A 409 means another user saved the assessment since we loaded it: reload instead of overwriting. */
+  const saveFailed = (e, fallback) => {
+    if (e.status === 409) {
+      toast.error('Someone else changed this chart. Loading the latest version.');
+      setAddKind(null);
+      reload();
+      return;
+    }
+    toast.error(e.message || fallback);
   };
 
   const openAdd = kind => {
+    if (kind === 'medicalInfo') {
+      setMedicalDraft({
+        allergies: (data?.patient?.allergies || []).join('\n'),
+        history: (data?.patient?.medicalHistory || []).join('\n'),
+      });
+    }
     setDraft('');
     setFormDraft(mergeAssessment(assessment));
     setRowDraft(kind === 'reevaluation' ? { ...EMPTY_REEVAL, date: todayISO() } : { ...EMPTY_FOLLOW_UP, date: todayISO() });
@@ -252,89 +271,96 @@ export default function PatientDetailScreen({ navigation, route }) {
     navigation.navigate(ROUTES.EDIT_PRESCRIPTION, { consultationId: consultation.id });
   };
 
+  /** Picks a photo and uploads it (POST /patients/:id/documents). */
   const addDocument = async () => {
+    let asset;
     try {
-      const uri = await pickProfilePhoto('Add medical document', 'Take a photo or choose one from the gallery.');
-      if (!uri) return;
-      await saveExtras({
-        ...extras,
-        documents: [...(extras.documents || []), { id: String(Date.now()), name: 'Medical document', uploadedOn: todayISO(), uri }],
-      });
-      toast.success('Document added');
+      asset = await pickPhotoAsset('Add medical document', 'Take a photo or choose one from the gallery.');
     } catch (e) {
-      toast.error(e.message || 'Could not add the document');
+      toast.error(e.message || 'Could not open the photo picker');
+      return;
+    }
+    if (!asset) return;
+    setSaving(true);
+    try {
+      const document = await patientChartService.uploadDocument(patientId, asset, 'Medical document');
+      setChart(current => ({ ...current, documents: [document, ...current.documents] }));
+      toast.success('Document uploaded');
+    } catch (e) {
+      toast.error(e.message || 'Could not upload the document');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const saveAssessment = async () => {
-    const next = mergeAssessment(formDraft);
-    setAssessment(next);
-    if (route.params?.id) await setItem(assessmentKey(route.params.id), next);
-    setAddKind(null);
-    toast.success('Saved');
+  const openDocument = row => {
+    const document = chart.documents.find(d => d.id === row.id);
+    if (!document) return;
+    if (!document.isImage) {
+      toast.error('Only photos can be previewed in the app.');
+      return;
+    }
+    setViewDoc(document);
   };
 
-  const persistAssessment = async next => {
-    const merged = mergeAssessment(next);
-    setAssessment(merged);
-    if (route.params?.id) await setItem(assessmentKey(route.params.id), merged);
-    setAddKind(null);
-    toast.success('Saved');
+  /** Client-side checks before calling the API. Returns an error message or ''. */
+  const draftError = () => {
+    if (addKind === 'treatment') {
+      if (!formDraft.treatment?.goalType) return 'Select short term goal or long term goal';
+      if (!(formDraft.treatment.selectedDays || []).length) return 'Select the treatment days';
+    }
+    if (addKind === 'followUp' && (!rowDraft.date || !String(rowDraft.findings || '').trim())) {
+      return 'Enter the follow-up date and findings';
+    }
+    if (addKind === 'reevaluation' && (!rowDraft.date || !String(rowDraft.findings || '').trim())) {
+      return 'Enter the re-evaluation date and findings';
+    }
+    if (addKind === 'note' && !draft.trim()) return 'Enter the note';
+    return '';
   };
 
   const saveDraft = async () => {
-    if (addKind === 'treatment') {
-      if (!formDraft.treatment?.goalType) {
-        toast.error('Select short term goal or long term goal');
-        return;
+    if (saving) return;
+    const problem = draftError();
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (addKind === 'treatment' || ASSESSMENT_FORMS[addKind]) {
+        // One form = whole sections; the server replaces them and bumps the version.
+        const result = await patientChartService.saveSection(
+          patientId,
+          addKind,
+          mergeAssessment(formDraft),
+          chart.version,
+        );
+        setChart(current => ({ ...current, assessment: result.assessment, version: result.version }));
+      } else if (addKind === 'followUp') {
+        const row = await patientChartService.addFollowUp(patientId, rowDraft);
+        setChart(current => ({ ...current, followUps: [...current.followUps, row].sort(byDateThenId) }));
+      } else if (addKind === 'reevaluation') {
+        const row = await patientChartService.addReevaluation(patientId, rowDraft);
+        setChart(current => ({ ...current, reevaluations: [...current.reevaluations, row].sort(byDateThenId) }));
+      } else if (addKind === 'note') {
+        const note = await patientChartService.addNote(patientId, draft);
+        setChart(current => ({ ...current, notes: [note, ...current.notes] }));
+      } else if (addKind === 'medicalInfo') {
+        await patientChartService.updateMedicalInfo(patientId, {
+          allergies: parseList(medicalDraft.allergies),
+          medicalHistory: parseList(medicalDraft.history),
+        });
+        reload();
       }
-      if (!(formDraft.treatment.selectedDays || []).length) {
-        toast.error('Select the treatment days');
-        return;
-      }
-      await persistAssessment(formDraft);
-      return;
+      setAddKind(null);
+      setDraft('');
+      toast.success('Saved');
+    } catch (e) {
+      saveFailed(e, 'Could not save. Please try again.');
+    } finally {
+      setSaving(false);
     }
-    if (addKind === 'followUp') {
-      if (!rowDraft.date || !String(rowDraft.findings || '').trim()) {
-        toast.error('Enter the follow-up date and findings');
-        return;
-      }
-      await persistAssessment({
-        ...assessment,
-        followUps: [...(assessment.followUps || []), { id: String(Date.now()), ...rowDraft }],
-      });
-      return;
-    }
-    if (addKind === 'reevaluation') {
-      if (!rowDraft.date || !String(rowDraft.findings || '').trim()) {
-        toast.error('Enter the re-evaluation date and findings');
-        return;
-      }
-      await persistAssessment({
-        ...assessment,
-        reevaluations: [...(assessment.reevaluations || []), { id: String(Date.now()), ...rowDraft }],
-      });
-      return;
-    }
-    if (ASSESSMENT_FORMS[addKind]) {
-      await saveAssessment();
-      return;
-    }
-    const text = draft.trim();
-    if (!text) {
-      toast.error('Enter the details to add');
-      return;
-    }
-    const next = { ...extras };
-    if (addKind === 'issue') next.issues = [...(extras.issues || []), text];
-    if (addKind === 'historyNote') next.medicalHistory = [...(extras.medicalHistory || []), text];
-    if (addKind === 'note') next.notes = [...(extras.notes || []), { id: String(Date.now()), date: todayISO(), text }];
-    if (addKind === 'treatmentNote') next.suggestedTreatment = text;
-    await saveExtras(next);
-    setAddKind(null);
-    setDraft('');
-    toast.success('Added');
   };
 
   const call = async phone => {
@@ -362,11 +388,12 @@ export default function PatientDetailScreen({ navigation, route }) {
     );
   }
 
-  const { patient, appointments, consultations, prescriptions, treatments, doctorsById } = data;
+  const { patient, appointments, consultations, prescriptions, treatments, doctorsById, chartError } = data;
+  const canEditChart = canAdd && !chartError;
   const assigned = doctorsById[patient.assignedDoctorId];
   const allergies = patient.allergies || [];
   const emergency = patient.emergencyContact || {};
-  const documents = [...(patient.documents || []), ...(extras.documents || [])];
+  const documents = chart.documents;
   const today = todayISO();
   const nextAppointment = [...appointments]
     .filter(a => a.date >= today && !INACTIVE.includes(a.status))
@@ -379,25 +406,21 @@ export default function PatientDetailScreen({ navigation, route }) {
         text: [c.doctorNotes, c.observations, c.recommendations].filter(Boolean).join(' · '),
       }))
       .filter(n => n.text),
-    ...(extras.notes || []),
+    ...chart.notes,
   ];
   const recordedHistory = patient.medicalHistory || [];
   const historyFromConsults = [...new Set(consultations.map(c => c.diagnosis).filter(Boolean))];
-  const medicalHistory = uniqueText([
-    ...(recordedHistory.length ? recordedHistory : historyFromConsults),
-    ...(extras.medicalHistory || []),
-  ]);
+  const medicalHistory = uniqueText(recordedHistory.length ? recordedHistory : historyFromConsults);
   const latestAdvice = consultations.find(c => c.recommendations || c.diagnosis || c.doctorNotes);
-  const suggestedTreatment = extras.suggestedTreatment
-    ? { title: 'Suggested treatment', details: extras.suggestedTreatment }
-    : treatments[0] ||
-      (latestAdvice
-        ? {
-            title: latestAdvice.diagnosis || 'Suggested treatment',
-            details: latestAdvice.recommendations || latestAdvice.doctorNotes || '',
-          }
-        : null);
-  const issues = uniqueText([...patientIssues(patient, appointments, consultations), ...(extras.issues || [])]);
+  const suggestedTreatment =
+    treatments[0] ||
+    (latestAdvice
+      ? {
+          title: latestAdvice.diagnosis || 'Suggested treatment',
+          details: latestAdvice.recommendations || latestAdvice.doctorNotes || '',
+        }
+      : null);
+  const issues = patientIssues(patient, appointments, consultations);
   const sessionRows = sessionHistoryRows(consultations, appointments);
   const latestConsult = consultations[0];
   const latestVitals = latestConsult?.vitals || {};
@@ -429,27 +452,14 @@ export default function PatientDetailScreen({ navigation, route }) {
     day: `Day ${day}`,
     treatment: assessment.treatment?.dayNotes?.[day] || '—',
   }));
-  const followUpRows = [
-    ...(assessment.followUps || []).map(row => ({
-      id: row.id,
-      date: row.date ? formatDate(row.date) : '—',
-      findings: row.findings || '—',
-      nextDate: row.nextDate ? formatDate(row.nextDate) : '—',
-      remarks: row.remarks || '—',
-    })),
-    ...(!assessment.followUps?.length && nextAppointment
-      ? [
-          {
-            id: 'next-appointment',
-            date: formatDate(nextAppointment.date),
-            findings: 'Scheduled appointment',
-            nextDate: `${formatDate(nextAppointment.date)} · ${formatTime(nextAppointment.time)}`,
-            remarks: nextAppointment.reason || '—',
-          },
-        ]
-      : []),
-  ];
-  const reevaluationRows = (assessment.reevaluations || []).map(row => ({
+  const followUpRows = chart.followUps.map(row => ({
+    id: row.id,
+    date: row.date ? formatDate(row.date) : '—',
+    findings: row.findings || '—',
+    nextDate: row.nextDate ? formatDate(row.nextDate) : '—',
+    remarks: row.remarks || '—',
+  }));
+  const reevaluationRows = chart.reevaluations.map(row => ({
     id: row.id,
     date: row.date ? formatDate(row.date) : '—',
     pain: row.pain || '—',
@@ -537,7 +547,7 @@ export default function PatientDetailScreen({ navigation, route }) {
           ]}
         />
 
-        <SectionHeader title="Contact details" onAdd={canAdd ? () => openAdd('contact') : undefined} />
+        <SectionHeader title="Contact details" onAdd={canEditChart ? () => openAdd('contact') : undefined} />
         <RecordTable
           fit
           columns={FIELD_COLUMNS}
@@ -559,16 +569,23 @@ export default function PatientDetailScreen({ navigation, route }) {
           ]}
         />
 
+        {chartError ? (
+          <Card>
+            <Text style={styles.muted}>{chartError}</Text>
+            <PrimaryButton title="Retry" variant="outline" onPress={reload} style={styles.blockGap} />
+          </Card>
+        ) : null}
+
         {canSeeClinical ? (
           <>
-            <SectionHeader title="Complaints" onAdd={canAdd ? () => openAdd('complaints') : undefined} />
+            <SectionHeader title="Complaints" onAdd={canEditChart ? () => openAdd('complaints') : undefined} />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
               rows={[{ id: 'complaints', field: 'Chief complaints', record: complaintsText }, ...painTable]}
             />
 
-            <SectionHeader title="History" onAdd={canAdd ? () => openAdd('history') : undefined} />
+            <SectionHeader title="History" onAdd={canEditChart ? () => openAdd('history') : undefined} />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
@@ -582,7 +599,24 @@ export default function PatientDetailScreen({ navigation, route }) {
               ]}
             />
 
-            <SectionHeader title="Examination" onAdd={canAdd ? () => openAdd('examination') : undefined} />
+            <SectionHeader
+              title="Allergies & medical history"
+              onAdd={canEditChart ? () => openAdd('medicalInfo') : undefined}
+            />
+            <RecordTable
+              fit
+              columns={FIELD_COLUMNS}
+              rows={[
+                { id: 'allergyList', field: 'Allergies', record: allergies.length ? allergies.join(', ') : 'None known' },
+                {
+                  id: 'pastConditions',
+                  field: 'Past conditions',
+                  record: recordedHistory.length ? recordedHistory.join(', ') : 'None recorded',
+                },
+              ]}
+            />
+
+            <SectionHeader title="Examination" onAdd={canEditChart ? () => openAdd('examination') : undefined} />
             <Text style={styles.subhead}>Observation</Text>
             <RecordTable fit columns={FIELD_COLUMNS} rows={observationTable} />
             <Text style={[styles.subhead, styles.blockGap]}>Palpation</Text>
@@ -590,7 +624,7 @@ export default function PatientDetailScreen({ navigation, route }) {
             <Text style={[styles.subhead, styles.blockGap]}>Testing</Text>
             <RecordTable fit columns={FIELD_COLUMNS} rows={testingTable} />
 
-            <SectionHeader title="Diagnosis" onAdd={canAdd ? () => openAdd('diagnosis') : undefined} />
+            <SectionHeader title="Diagnosis" onAdd={canEditChart ? () => openAdd('diagnosis') : undefined} />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
@@ -600,7 +634,7 @@ export default function PatientDetailScreen({ navigation, route }) {
               ]}
             />
 
-            <SectionHeader title="Treatment" onAdd={canAdd ? () => openAdd('treatment') : undefined} />
+            <SectionHeader title="Treatment" onAdd={canEditChart ? () => openAdd('treatment') : undefined} />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
@@ -641,7 +675,7 @@ export default function PatientDetailScreen({ navigation, route }) {
               empty="No treatment days selected."
             />
 
-            <SectionHeader title="Re-evaluation" onAdd={canAdd ? () => openAdd('reevaluation') : undefined} />
+            <SectionHeader title="Re-evaluation" onAdd={canEditChart ? () => openAdd('reevaluation') : undefined} />
             <RecordTable
               columns={[
                 { key: 'date', label: 'Date', width: 120 },
@@ -653,7 +687,7 @@ export default function PatientDetailScreen({ navigation, route }) {
               empty="No re-evaluation recorded."
             />
 
-            <SectionHeader title="Follow up" onAdd={canAdd ? () => openAdd('followUp') : undefined} />
+            <SectionHeader title="Follow up" onAdd={canEditChart ? () => openAdd('followUp') : undefined} />
             <RecordTable
               columns={[
                 { key: 'date', label: 'Date', width: 120 },
@@ -722,7 +756,7 @@ export default function PatientDetailScreen({ navigation, route }) {
 
         {canSeeClinical ? (
           <>
-            <SectionHeader title="Notes" onAdd={canAdd ? () => openAdd('note') : undefined} />
+            <SectionHeader title="Notes" onAdd={canEditChart ? () => openAdd('note') : undefined} />
             <RecordTable
               fit
               columns={[
@@ -733,19 +767,20 @@ export default function PatientDetailScreen({ navigation, route }) {
               empty="No notes yet."
             />
 
-            <SectionHeader title="Medical documents" onAdd={canAdd ? addDocument : undefined} />
+            <SectionHeader title="Medical documents" onAdd={canEditChart && !saving ? addDocument : undefined} />
             <RecordTable
               fit
               columns={[
                 { key: 'name', label: 'Document', flex: 1.4 },
                 { key: 'uploaded', label: 'Uploaded', flex: 1 },
               ]}
-              rows={documents.map((d, i) => ({
-                id: d.id || `${d.name}-${i}`,
+              rows={documents.map(d => ({
+                id: d.id,
                 name: d.name,
                 uploaded: d.uploadedOn ? formatDate(d.uploadedOn) : '—',
               }))}
-              empty="No documents uploaded."
+              onPressRow={openDocument}
+              empty={saving ? 'Uploading…' : 'No documents uploaded.'}
             />
           </>
         ) : null}
@@ -797,7 +832,9 @@ export default function PatientDetailScreen({ navigation, route }) {
                   ? 'Add follow up'
                   : addKind === 'reevaluation'
                     ? 'Add re-evaluation'
-                    : ASSESSMENT_FORMS[addKind]?.title || (addKind === 'note' ? 'Add note' : 'Add details')}
+                    : addKind === 'medicalInfo'
+                      ? 'Allergies & medical history'
+                      : ASSESSMENT_FORMS[addKind]?.title || (addKind === 'note' ? 'Add note' : 'Add details')}
             </Text>
             {addKind === 'treatment' ? (
               <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
@@ -909,6 +946,24 @@ export default function PatientDetailScreen({ navigation, route }) {
                   multiline
                 />
               </ScrollView>
+            ) : addKind === 'medicalInfo' ? (
+              <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
+                <CustomTextInput
+                  label="Allergies"
+                  value={medicalDraft.allergies}
+                  onChangeText={value => setMedicalDraft(current => ({ ...current, allergies: value }))}
+                  placeholder="One per line, e.g. Penicillin"
+                  hint="One per line. Leave empty for none known."
+                  multiline
+                />
+                <CustomTextInput
+                  label="Past conditions"
+                  value={medicalDraft.history}
+                  onChangeText={value => setMedicalDraft(current => ({ ...current, history: value }))}
+                  placeholder="One per line, e.g. Type 2 diabetes"
+                  multiline
+                />
+              </ScrollView>
             ) : ASSESSMENT_FORMS[addKind] ? (
               <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
                 {ASSESSMENT_FORMS[addKind].fields.map(field => (
@@ -927,11 +982,18 @@ export default function PatientDetailScreen({ navigation, route }) {
             )}
             <View style={styles.modalActions}>
               <PrimaryButton title="Cancel" variant="outline" onPress={() => setAddKind(null)} style={styles.modalBtn} />
-              <PrimaryButton title="Save" onPress={saveDraft} style={styles.modalBtn} />
+              <PrimaryButton title="Save" onPress={saveDraft} loading={saving} style={styles.modalBtn} />
             </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <PhotoViewer
+        visible={!!viewDoc}
+        name={viewDoc?.name}
+        source={viewDoc ? patientChartService.documentSource(viewDoc) : null}
+        onClose={() => setViewDoc(null)}
+      />
     </View>
   );
 }

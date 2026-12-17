@@ -8,7 +8,7 @@ import useAuth from '../../hooks/useAuth';
 import useToast from '../../hooks/useToast';
 import { colors, spacing, typography } from '../../theme';
 import { greeting, formatShortDate, todayISO } from '../../utils/date';
-import pickProfilePhoto from '../../utils/pickProfilePhoto';
+import { pickPhotoAsset } from '../../utils/pickProfilePhoto';
 import { ROUTES } from '../../navigation/routes';
 
 /**
@@ -18,7 +18,7 @@ import { ROUTES } from '../../navigation/routes';
 export default function DashboardHeader({ subtitle, previewPhoto = false }) {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { user, updateUser } = useAuth();
+  const { user, saveProfile } = useAuth();
   const toast = useToast();
   const [photoOpen, setPhotoOpen] = useState(false);
   const first = user.name.replace(/^Dr\.?\s+/i, 'Dr. ').split(' ').slice(0, 2).join(' ');
@@ -31,9 +31,9 @@ export default function DashboardHeader({ subtitle, previewPhoto = false }) {
 
   const changePhoto = async () => {
     try {
-      const uri = await pickProfilePhoto();
-      if (!uri) return;
-      await updateUser({ profileImage: uri });
+      const asset = await pickPhotoAsset();
+      if (!asset) return;
+      await saveProfile({}, asset);
       toast.success('Profile photo updated');
     } catch (e) {
       toast.error(e.message || 'Could not change the profile photo');

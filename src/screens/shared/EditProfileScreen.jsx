@@ -16,7 +16,7 @@ import useToast from '../../hooks/useToast';
 import doctorService from '../../services/doctorService';
 import { ROLES } from '../../constants/roles';
 import { profileEditSchema } from '../../utils/validation';
-import pickProfilePhoto from '../../utils/pickProfilePhoto';
+import { pickPhotoAsset } from '../../utils/pickProfilePhoto';
 import { colors, spacing, typography } from '../../theme';
 
 const EMPTY = {
@@ -29,10 +29,12 @@ const EMPTY = {
 };
 
 export default function EditProfileScreen({ navigation }) {
-  const { user, updateUser } = useAuth();
+  const { user, saveProfile } = useAuth();
   const toast = useToast();
   const isDoctor = user.role === ROLES.DOCTOR;
   const [photoUri, setPhotoUri] = useState(user.profileImage || user.profile_image || null);
+  // A newly picked photo, uploaded on save.
+  const [photoAsset, setPhotoAsset] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -70,8 +72,10 @@ export default function EditProfileScreen({ navigation }) {
 
   const changePhoto = async () => {
     try {
-      const uri = await pickProfilePhoto();
-      if (uri) setPhotoUri(uri);
+      const asset = await pickPhotoAsset();
+      if (!asset) return;
+      setPhotoAsset(asset);
+      setPhotoUri(asset.uri);
     } catch (e) {
       toast.error(e.message || 'Could not change the profile photo');
     }
@@ -84,7 +88,6 @@ export default function EditProfileScreen({ navigation }) {
       const changes = {
         name: values.name.trim(),
         phone: values.phone.trim(),
-        profileImage: photoUri,
       };
       if (isDoctor) {
         changes.specialization = values.specialization.trim();
@@ -92,7 +95,8 @@ export default function EditProfileScreen({ navigation }) {
         changes.experienceYears = values.experienceYears ? Number(values.experienceYears) : '';
         changes.registrationNumber = values.registrationNumber.trim();
       }
-      await updateUser(changes);
+      // Saved on the server: photo upload first, then PUT /auth/me.
+      await saveProfile(changes, photoAsset);
       toast.success('Profile updated');
       navigation.goBack();
     } catch (e) {

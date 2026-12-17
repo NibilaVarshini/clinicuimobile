@@ -1,5 +1,5 @@
 // Authentication against the backend.
-import apiClient from './apiClient';
+import apiClient, { postFile } from './apiClient';
 import { ROLES, ROLE_LABELS } from '../constants/roles';
 import { decodeJwt } from '../utils/jwt';
 
@@ -9,6 +9,7 @@ export const AUTH_ENDPOINTS = {
   register: '/auth/register',
   refresh: '/auth/refresh-token',
   me: '/auth/me',
+  mePhoto: '/auth/me/photo',
   forgotPassword: '/auth/forgot-password',
   verifyOtp: '/auth/verify-otp',
   resetPassword: '/auth/reset-password',
@@ -196,6 +197,70 @@ export async function resetPassword(resetToken, newPassword, confirmPassword) {
     confirm_password: confirmPassword,
   });
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Own profile
+// ---------------------------------------------------------------------------
+
+const DOCTOR_FIELDS = [
+  ['specialization', 'specialization'],
+  ['qualification', 'qualification'],
+  ['experienceYears', 'experience_years'],
+  ['registrationNumber', 'registration_number'],
+];
+
+/**
+ * Screen values -> body for PUT /auth/me. Only fields present in `changes`
+ * are sent; the doctor fields only for doctors (the API refuses them otherwise).
+ */
+export function toUpdateMePayload(changes, role) {
+  const body = {};
+  if (changes.name !== undefined) body.full_name = String(changes.name).trim();
+  if (changes.phone !== undefined) body.phone = String(changes.phone).trim();
+  if (role === ROLES.DOCTOR) {
+    DOCTOR_FIELDS.forEach(([appKey, apiKey]) => {
+      const value = changes[appKey];
+      if (value === undefined || value === '') return;
+      body[apiKey] = apiKey === 'experience_years' ? Number(value) : String(value).trim();
+    });
+  }
+  return body;
+}
+
+/**
+ * The GET /auth/me payload (which PUT /auth/me also returns) -> the app's
+ * user, with the doctor's professional details lifted from profiles.doctor.
+ */
+export function userFromMe(body, token) {
+  const user = normalizeUser(body, token);
+  const doctor = body?.profiles?.doctor;
+  if (doctor) {
+    user.specialization = doctor.specialization ?? '';
+    user.qualification = doctor.qualification ?? '';
+    user.experienceYears = doctor.experience_years ?? '';
+    user.registrationNumber = doctor.registration_number ?? '';
+  }
+  user.profileImage = body?.profile_image ?? null;
+  return user;
+}
+
+/** PUT /auth/me. Returns the updated user. */
+export async function updateMe(changes, role, token) {
+  const { data } = await apiClient.put(AUTH_ENDPOINTS.me, toUpdateMePayload(changes, role));
+  return userFromMe(bodyOf(data), token);
+}
+
+/** POST /auth/me/photo with { uri, type, fileName }. Returns the new profile_image URL. */
+export async function uploadPhoto(asset) {
+  const { data } = await postFile(AUTH_ENDPOINTS.mePhoto, asset);
+  return bodyOf(data).profile_image ?? null;
+}
+
+/** DELETE /auth/me/photo. */
+export async function deletePhoto() {
+  await apiClient.delete(AUTH_ENDPOINTS.mePhoto);
+  return null;
 }
 
 /** Revokes the refresh token on the server (it requires one). */

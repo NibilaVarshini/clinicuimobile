@@ -75,3 +75,9 @@ test('update body leaves out email, which PUT /patients forbids', () => {
     ],
   );
 });
+
+test('reads allergies and medical history from the API row', () => {
+  const p = fromApi({ patient_id: 1, allergies: ['Penicillin'], medical_history: ['Type 2 diabetes'] });
+  expect(p.allergies).toEqual(['Penicillin']);
+  expect(p.medicalHistory).toEqual(['Type 2 diabetes']);
+});
