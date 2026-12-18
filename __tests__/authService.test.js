@@ -236,3 +236,13 @@ test('userFromMe lifts the doctor profile and photo', () => {
     profileImage: 'https://blob.test/a.jpg',
   });
 });
+
+test('a nurse gets nurse_id from login and no other profile id', () => {
+  const user = authService.normalizeUser(
+    { user_id: 40, full_name: 'Priya N', roles: ['Nurse'], patient_id: null, doctor_id: null, receptionist_id: null, nurse_id: 3 },
+    jwt({ sub: '40', active_role: 'Nurse' }),
+  );
+  expect(user).toMatchObject({ id: '40', role: 'nurse', title: 'Nurse', nurseId: '3', profileIdsFromServer: true });
+  expect(user.doctorId).toBeUndefined();
+  expect(authService.needsProfileId(user)).toBe(false);
+});

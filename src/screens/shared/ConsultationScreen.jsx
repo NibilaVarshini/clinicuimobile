@@ -19,7 +19,7 @@ import useAsync from '../../hooks/useAsync';
 import useConfirm from '../../hooks/useConfirm';
 import useToast from '../../hooks/useToast';
 import appointmentService from '../../services/appointmentService';
-import consultationService, { CONSULTATION_STATUS, toForm } from '../../services/consultationService';
+import consultationService, { CONSULTATION_STATUS, toForm, vitalsToForm } from '../../services/consultationService';
 import { PERMISSIONS } from '../../constants/permissions';
 import { consultationSchema } from '../../utils/validation';
 import { formatDate, formatTime } from '../../utils/date';
@@ -79,7 +79,11 @@ export default function ConsultationScreen({ navigation, route }) {
   });
 
   useEffect(() => {
-    if (data) reset(toForm(data.consultation));
+    if (!data) return;
+    // A new consultation starts from the vitals the nurse recorded after check-in.
+    const form = toForm(data.consultation);
+    if (!data.consultation && data.appointment?.vitals) form.vitals = vitalsToForm(data.appointment.vitals);
+    reset(form);
   }, [data, reset]);
 
   if (!allowed) {

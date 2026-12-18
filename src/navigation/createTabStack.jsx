@@ -22,15 +22,20 @@ import AdminPatientRecordScreen from '../screens/admin/AdminPatientRecordScreen'
 import AdminPrintoutsScreen from '../screens/admin/AdminPrintoutsScreen';
 import AdminPrintTemplateScreen from '../screens/admin/AdminPrintTemplateScreen';
 import AdminPrintHistoryScreen from '../screens/admin/AdminPrintHistoryScreen';
+import AdminReceptionBillsScreen from '../screens/admin/AdminReceptionBillsScreen';
 import AdminReportsScreen from '../screens/admin/AdminReportsScreen';
 import AdminAssetsScreen from '../screens/admin/AdminAssetsScreen';
 import AdminAssetDetailScreen from '../screens/admin/AdminAssetDetailScreen';
 import AdminExpensesScreen from '../screens/admin/AdminExpensesScreen';
 import AdminEmployeesScreen from '../screens/admin/AdminEmployeesScreen';
+import AdminNursesScreen from '../screens/admin/AdminNursesScreen';
 import AdminEmployeeDetailScreen from '../screens/admin/AdminEmployeeDetailScreen';
 import PatientListScreen from '../screens/shared/PatientListScreen';
 import DoctorListScreen from '../screens/shared/DoctorListScreen';
 import AppointmentListScreen from '../screens/shared/AppointmentListScreen';
+import ReceptionistPaymentsScreen from '../screens/receptionist/ReceptionistPaymentsScreen';
+import ReceptionistCollectPaymentScreen from '../screens/receptionist/ReceptionistCollectPaymentScreen';
+import ReceptionistBillScreen from '../screens/receptionist/ReceptionistBillScreen';
 
 // Detail and create screens every tab can push on top of itself.
 const SHARED_SCREENS = [
@@ -60,12 +65,18 @@ const SHARED_SCREENS = [
   [ROUTES.ADMIN_PRINTOUTS, AdminPrintoutsScreen],
   [ROUTES.ADMIN_PRINT_TEMPLATE, AdminPrintTemplateScreen],
   [ROUTES.ADMIN_PRINT_HISTORY, AdminPrintHistoryScreen],
+  [ROUTES.ADMIN_RECEPTION_BILLS, AdminReceptionBillsScreen],
+  [ROUTES.ADMIN_RECEPTION_BILL, ReceptionistBillScreen],
   [ROUTES.ADMIN_REPORTS, AdminReportsScreen],
   [ROUTES.ADMIN_ASSETS, AdminAssetsScreen],
   [ROUTES.ADMIN_ASSET_DETAIL, AdminAssetDetailScreen],
   [ROUTES.ADMIN_EXPENSES, AdminExpensesScreen],
   [ROUTES.ADMIN_EMPLOYEES, AdminEmployeesScreen],
   [ROUTES.ADMIN_EMPLOYEE_DETAIL, AdminEmployeeDetailScreen],
+  [ROUTES.ADMIN_NURSES, AdminNursesScreen],
+  [ROUTES.RECEPTIONIST_PAYMENTS, ReceptionistPaymentsScreen],
+  [ROUTES.RECEPTIONIST_COLLECT_PAYMENT, ReceptionistCollectPaymentScreen],
+  [ROUTES.RECEPTIONIST_BILL, ReceptionistBillScreen],
 ];
 
 /**

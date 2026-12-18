@@ -13,4 +13,6 @@ export const CLINIC = {
   phone: '+91 80 4567 8900',
   email: 'care@physiocare.in',
   address: '12, 4th Cross, Indiranagar, Bengaluru 560038',
+  registrationFee: 300,
+  gstRate: 0.18,
 };

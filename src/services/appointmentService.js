@@ -2,6 +2,7 @@ import apiClient from './apiClient';
 import { unwrap } from './createCrudService';
 import { fromApi as patientFromApi } from './patientService';
 import { fromApi as doctorFromApi } from './doctorService';
+import { VITAL_KEYS, vitalsToApi } from './consultationService';
 import { APPOINTMENT_STATUS } from '../constants/appointmentStatus';
 
 const ENDPOINT = '/appointments';
@@ -21,9 +22,27 @@ export const STATUS_FROM_API = {
   'No Show': APPOINTMENT_STATUS.NO_SHOW,
 };
 
+/** App status key → backend status, for PATCH /appointments/:id/status. */
+export const STATUS_TO_API = Object.fromEntries(Object.entries(STATUS_FROM_API).map(([api, app]) => [app, api]));
+
 const str = v => (v === null || v === undefined ? '' : String(v));
 const isoDate = v => (typeof v === 'string' ? v.slice(0, 10) : '');
 const hhmm = v => (typeof v === 'string' ? v.slice(0, 5) : '');
+
+const num = v => (v === null || v === undefined || v === '' ? null : Number(v));
+
+/**
+ * The visit's vitals on GET /appointments/:id (recorded by the nurse after
+ * check-in, or with the consultation) → { bloodPressure, pulseRate, …, recordedAt, recordedBy }.
+ */
+export function vitalsFromApi(v) {
+  if (!v || typeof v !== 'object') return null;
+  return {
+    ...Object.fromEntries(VITAL_KEYS.map(([app, api]) => [app, api === 'blood_pressure' ? v[api] || '' : num(v[api])])),
+    recordedAt: v.recorded_at || null,
+    recordedBy: v.recorded_by_name || '',
+  };
+}
 
 /** Backend appointment (snake_case, nested patient/doctor) → the shape the screens use. */
 export function fromApi(row) {
@@ -51,6 +70,7 @@ export function fromApi(row) {
     consultation: row.consultation
       ? { id: str(row.consultation.consultation_id), status: row.consultation.status || '' }
       : null,
+    vitals: vitalsFromApi(row.vitals),
   };
 }
 
@@ -125,6 +145,40 @@ const appointmentService = {
     return fromApi(
       unwrap(await apiClient.patch(`${ENDPOINT}/${id}/cancel`, { cancellation_reason: reason.trim() })),
     );
+  },
+
+  /**
+   * Workflow step (Confirm, Check in, No show…). The server decides who may make
+   * which move and when (e.g. Checked In only from the visit day).
+   */
+  async setStatus(id, appStatus, remarks) {
+    const status = STATUS_TO_API[appStatus];
+    if (!status) throw new Error(`Unknown appointment status: ${appStatus}`);
+    const body = { status };
+    if (remarks && remarks.trim()) body.remarks = remarks.trim();
+    return fromApi(unwrap(await apiClient.patch(`${ENDPOINT}/${id}/status`, body)));
+  },
+
+  /**
+   * Front-desk check-in in one tap. The server only allows Confirmed → Checked In,
+   * so a Booked appointment is confirmed first.
+   */
+  /**
+   * PUT /appointments/:id/vitals: the nurse's measurements for a checked-in visit,
+   * before the consultation starts. `form` holds strings ({ pulseRate: '72', … }).
+   * @returns the saved vitals ({ bloodPressure, …, recordedAt, recordedBy })
+   */
+  async saveVitals(id, form) {
+    const body = vitalsToApi(form);
+    if (!Object.keys(body).length) throw new Error('Enter at least one vital');
+    return vitalsFromApi(unwrap(await apiClient.put(`${ENDPOINT}/${id}/vitals`, body)));
+  },
+
+  async checkIn(id, currentStatus) {
+    if (currentStatus === APPOINTMENT_STATUS.PENDING) {
+      await appointmentService.setStatus(id, APPOINTMENT_STATUS.CONFIRMED);
+    }
+    return appointmentService.setStatus(id, APPOINTMENT_STATUS.WAITING);
   },
 
   async reschedule(id, date, time, reason) {

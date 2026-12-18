@@ -11,7 +11,7 @@ import { EMPTY_ASSESSMENT } from '../src/utils/patientAssessment';
 
 jest.mock('../src/services/apiClient', () => ({
   __esModule: true,
-  default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), patch: jest.fn() },
+  default: { get: jest.fn(), put: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
   absoluteUrl: path => `http://api.test${path}`,
   getAuthToken: () => 'token-1',
   postFile: jest.fn(),
@@ -163,6 +163,57 @@ test('follow-up and medical-info bodies use the API keys', async () => {
   apiClient.patch.mockResolvedValue(envelope({ patient_id: 3, allergies: ['Penicillin'], medical_history: [] }));
   await patientChartService.updateMedicalInfo(3, { allergies: ['Penicillin'], medicalHistory: [] });
   expect(apiClient.patch).toHaveBeenCalledWith('/patients/3/medical-info', { allergies: ['Penicillin'], medical_history: [] });
+});
+
+test('edit and delete calls hit the row endpoints with API keys', async () => {
+  apiClient.put.mockResolvedValue(
+    envelope({ reevaluation_id: 4, reevaluation_date: '2026-12-10', pain_score: 3, findings: 'Better', plan: '' }),
+  );
+  const reeval = await patientChartService.updateReevaluation(3, '4', {
+    date: '2026-12-10',
+    pain: '3',
+    findings: ' Better ',
+    plan: '',
+  });
+  expect(apiClient.put).toHaveBeenLastCalledWith('/patients/3/reevaluations/4', {
+    reevaluation_date: '2026-12-10',
+    findings: 'Better',
+    pain_score: 3,
+    plan: '',
+  });
+  expect(reeval).toMatchObject({ id: '4', pain: '3', findings: 'Better' });
+
+  apiClient.put.mockResolvedValue(envelope({ follow_up_id: 2, follow_up_date: '2026-12-12', findings: 'Good' }));
+  await patientChartService.updateFollowUp(3, '2', { date: '2026-12-12', findings: 'Good', nextDate: '2026-12-19', remarks: '' });
+  expect(apiClient.put).toHaveBeenLastCalledWith('/patients/3/follow-ups/2', {
+    follow_up_date: '2026-12-12',
+    findings: 'Good',
+    next_follow_up_date: '2026-12-19',
+    remarks: '',
+  });
+
+  // Notes use their server id (noteId), not the screen's "note-9" row id.
+  apiClient.put.mockResolvedValue(envelope({ note_id: 9, note_date: '2026-12-17', text: 'Edited' }));
+  const note = await patientChartService.updateNote(3, { id: 'note-9', noteId: 9 }, ' Edited ');
+  expect(apiClient.put).toHaveBeenLastCalledWith('/patients/3/notes/9', { text: 'Edited' });
+  expect(note).toMatchObject({ id: 'note-9', text: 'Edited' });
+
+  apiClient.patch.mockResolvedValue(envelope({ document_id: 5, name: 'MRI report', content_type: 'image/jpeg' }));
+  const doc = await patientChartService.renameDocument(3, '5', ' MRI report ');
+  expect(apiClient.patch).toHaveBeenLastCalledWith('/patients/3/documents/5', { name: 'MRI report' });
+  expect(doc).toMatchObject({ id: '5', name: 'MRI report', isImage: true });
+
+  apiClient.delete.mockResolvedValue(envelope({}));
+  await patientChartService.deleteReevaluation(3, '4');
+  await patientChartService.deleteFollowUp(3, '2');
+  await patientChartService.deleteNote(3, { id: 'note-9', noteId: 9 });
+  await patientChartService.deleteDocument(3, '5');
+  expect(apiClient.delete.mock.calls.map(call => call[0])).toEqual([
+    '/patients/3/reevaluations/4',
+    '/patients/3/follow-ups/2',
+    '/patients/3/notes/9',
+    '/patients/3/documents/5',
+  ]);
 });
 
 test('parseList splits on lines and commas', () => {

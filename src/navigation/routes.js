@@ -55,10 +55,18 @@ export const ROUTES = {
   ADMIN_PRINTOUTS: 'AdminPrintouts',
   ADMIN_PRINT_TEMPLATE: 'AdminPrintTemplate',
   ADMIN_PRINT_HISTORY: 'AdminPrintHistory',
+  ADMIN_RECEPTION_BILLS: 'AdminReceptionBills',
+  ADMIN_RECEPTION_BILL: 'AdminReceptionBill',
   ADMIN_REPORTS: 'AdminReports',
   ADMIN_ASSETS: 'AdminAssets',
   ADMIN_ASSET_DETAIL: 'AdminAssetDetail',
   ADMIN_EXPENSES: 'AdminExpenses',
   ADMIN_EMPLOYEES: 'AdminEmployees',
   ADMIN_EMPLOYEE_DETAIL: 'AdminEmployeeDetail',
+  ADMIN_NURSES: 'AdminNurses',
+
+  // Receptionist front-desk collection
+  RECEPTIONIST_PAYMENTS: 'ReceptionistPayments',
+  RECEPTIONIST_COLLECT_PAYMENT: 'ReceptionistCollectPayment',
+  RECEPTIONIST_BILL: 'ReceptionistBill',
 };

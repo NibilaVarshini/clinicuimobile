@@ -27,8 +27,17 @@ import { formatShortDate, todayISO } from '../../utils/date';
 import { adminModuleBackProps } from '../admin/adminModuleHeader';
 
 const DEFAULT_FILTERS = { when: 'upcoming', doctorId: 'all' };
+// Doctors see their whole list; nurses start on today's visits (check-ins to take vitals for).
+const defaultFilters = role =>
+  role === ROLES.DOCTOR
+    ? { when: 'all', doctorId: 'all' }
+    : role === ROLES.NURSE
+      ? { when: 'today', doctorId: 'all' }
+      : DEFAULT_FILTERS;
 
 const isStaff = role => role === ROLES.ADMIN || role === ROLES.RECEPTIONIST;
+/** Roles that read every appointment (GET /appointments) rather than their own. */
+const seesAll = role => isStaff(role) || role === ROLES.NURSE;
 const patientOf = (data, a) => a.patient || data.patientsById[a.patientId];
 const doctorOf = (data, a) => a.doctor || data.doctorsById[a.doctorId];
 
@@ -38,7 +47,7 @@ const doctorOf = (data, a) => a.doctor || data.doctorsById[a.doctorId];
  * Every appointment carries its patient and doctor, so lookups are a fallback.
  */
 async function loadAppointments(user) {
-  const staff = isStaff(user.role);
+  const staff = seesAll(user.role);
   const [appointments, patients, doctors] = await Promise.all([
     staff ? appointmentService.listAll() : appointmentService.listMine(),
     staff ? patientService.list().catch(() => []) : Promise.resolve([]),
@@ -57,7 +66,7 @@ export default function AppointmentListScreen({ navigation, route }) {
   const isDoctor = user.role === ROLES.DOCTOR;
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
-  const [filters, setFilters] = useState(() => (isDoctor ? { when: 'all', doctorId: 'all' } : DEFAULT_FILTERS));
+  const [filters, setFilters] = useState(() => defaultFilters(user.role));
 
   useEffect(() => {
     const when = route.params?.when;
@@ -70,7 +79,7 @@ export default function AppointmentListScreen({ navigation, route }) {
 
   const showPatient = user.role !== ROLES.PATIENT;
   const showDoctor = user.role !== ROLES.DOCTOR;
-  const canFilterDoctor = isStaff(user.role);
+  const canFilterDoctor = seesAll(user.role);
   const canBook = can(PERMISSIONS.APPOINTMENT_CREATE);
 
 
@@ -106,29 +115,12 @@ export default function AppointmentListScreen({ navigation, route }) {
     }));
   }, [data, query, status, filters]);
 
-  const filterDefaults = isDoctor ? { when: 'all', doctorId: 'all' } : DEFAULT_FILTERS;
+  const filterDefaults = defaultFilters(user.role);
   const filterActive = filters.when !== filterDefaults.when || filters.doctorId !== filterDefaults.doctorId;
 
-  const openAppointment = item => {
-    if (isDoctor) {
-      const patientId = patientOf(data, item)?.id || item.patientId;
-      if (patientId) {
-        const params = { id: String(patientId), appointmentId: item.id };
-        const parent = navigation.getParent();
-        if (parent) {
-          parent.navigate(ROUTES.TAB_PATIENTS, {
-            screen: ROUTES.PATIENT_DETAIL,
-            params,
-            initial: false,
-          });
-          return;
-        }
-        navigation.navigate(ROUTES.PATIENT_DETAIL, params);
-        return;
-      }
-    }
-    navigation.navigate(ROUTES.APPOINTMENT_DETAIL, { id: item.id });
-  };
+  // Everyone, doctors included, opens the visit: consultation, prescription and the
+  // patient's chart sections are there; the full patient record is one tap further.
+  const openAppointment = item => navigation.navigate(ROUTES.APPOINTMENT_DETAIL, { id: item.id });
   const title = user.role === ROLES.PATIENT ? 'My Appointments' : 'Appointments';
   const backProps =
     user.role === ROLES.ADMIN ? adminModuleBackProps(navigation) : { back: navigation.canGoBack() };

@@ -6,7 +6,7 @@ import { ROLES } from '../src/constants/roles';
 
 jest.mock('../src/services/apiClient', () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), put: jest.fn() },
 }));
 
 const envelope = data => ({ data: { success: true, message: 'ok', data } });
@@ -139,4 +139,58 @@ test('workingWeekdays returns the days with working hours', async () => {
 test('patients may book appointments', () => {
   expect(hasPermission(ROLES.PATIENT, PERMISSIONS.APPOINTMENT_CREATE)).toBe(true);
   expect(hasPermission(ROLES.DOCTOR, PERMISSIONS.APPOINTMENT_CREATE)).toBe(false);
+});
+
+test('checkIn confirms a Booked appointment first, then checks it in', async () => {
+  apiClient.patch
+    .mockResolvedValueOnce(envelope({ ...row, status: 'Confirmed' }))
+    .mockResolvedValueOnce(envelope({ ...row, status: 'Checked In' }));
+  const result = await appointmentService.checkIn('42', 'pending');
+  expect(apiClient.patch.mock.calls).toEqual([
+    ['/appointments/42/status', { status: 'Confirmed' }],
+    ['/appointments/42/status', { status: 'Checked In' }],
+  ]);
+  expect(result.status).toBe('waiting');
+});
+
+test('checkIn on a Confirmed appointment sends only Checked In', async () => {
+  apiClient.patch.mockResolvedValueOnce(envelope({ ...row, status: 'Checked In' }));
+  await appointmentService.checkIn('42', 'confirmed');
+  expect(apiClient.patch.mock.calls).toEqual([['/appointments/42/status', { status: 'Checked In' }]]);
+});
+
+test('setStatus maps app statuses to the API values', async () => {
+  apiClient.patch.mockResolvedValueOnce(envelope({ ...row, status: 'No Show' }));
+  const result = await appointmentService.setStatus('42', 'no_show', ' Did not arrive ');
+  expect(apiClient.patch).toHaveBeenCalledWith('/appointments/42/status', { status: 'No Show', remarks: 'Did not arrive' });
+  expect(result.status).toBe('no_show');
+  await expect(appointmentService.setStatus('42', 'bogus')).rejects.toThrow('Unknown appointment status');
+});
+
+test('the detail vitals map to app keys; none gives null', () => {
+  const a = fromApi({
+    ...row,
+    vitals: { blood_pressure: '120/80', pulse_rate: '72', temperature: 36.8, weight: null, height: 168, pain_level: 4, recorded_at: '2026-12-18T09:12:00', recorded_by_name: 'Priya N' },
+  });
+  expect(a.vitals).toEqual({
+    bloodPressure: '120/80', pulseRate: 72, temperature: 36.8, weight: null, height: 168, painLevel: 4,
+    recordedAt: '2026-12-18T09:12:00', recordedBy: 'Priya N',
+  });
+  expect(fromApi(row).vitals).toBeNull();
+});
+
+test('saveVitals sends only the filled vitals with API keys', async () => {
+  apiClient.put.mockResolvedValueOnce(envelope({ blood_pressure: '118/76', pulse_rate: 70, recorded_by_name: 'Priya N' }));
+  const saved = await appointmentService.saveVitals('42', { bloodPressure: ' 118/76 ', pulseRate: '70', temperature: '', painLevel: '' });
+  expect(apiClient.put).toHaveBeenCalledWith('/appointments/42/vitals', { blood_pressure: '118/76', pulse_rate: 70 });
+  expect(saved).toMatchObject({ bloodPressure: '118/76', pulseRate: 70, recordedBy: 'Priya N' });
+  await expect(appointmentService.saveVitals('42', { pulseRate: ' ' })).rejects.toThrow('Enter at least one vital');
+});
+
+test('nurses record vitals and read appointments, but do not book or consult', () => {
+  expect(hasPermission(ROLES.NURSE, PERMISSIONS.VITALS_EDIT)).toBe(true);
+  expect(hasPermission(ROLES.NURSE, PERMISSIONS.APPOINTMENT_VIEW_ALL)).toBe(true);
+  expect(hasPermission(ROLES.NURSE, PERMISSIONS.APPOINTMENT_CREATE)).toBe(false);
+  expect(hasPermission(ROLES.NURSE, PERMISSIONS.CONSULTATION_EDIT)).toBe(false);
+  expect(hasPermission(ROLES.DOCTOR, PERMISSIONS.VITALS_EDIT)).toBe(false);
 });

@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useForm, Controller } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { Mail, MapPin, Phone, Save, User, UserPlus } from 'lucide-react-native';
+import { IndianRupee, Mail, MapPin, Phone, Save, User, UserPlus } from 'lucide-react-native';
 import {
   AppHeader,
   Screen,
@@ -19,6 +19,7 @@ import useAsync from '../../hooks/useAsync';
 import useToast from '../../hooks/useToast';
 import patientService from '../../services/patientService';
 import { PERMISSIONS } from '../../constants/permissions';
+import { ROLES } from '../../constants/roles';
 import { ROUTES } from '../../navigation/routes';
 import { patientSchema } from '../../utils/validation';
 import { todayISO } from '../../utils/date';
@@ -66,11 +67,13 @@ const toForm = p => ({
 export default function AddPatientScreen({ navigation, route }) {
   const id = route?.params?.id;
   const isEdit = id != null;
-  const { can } = useAuth();
+  const { user, can } = useAuth();
   const toast = useToast();
-  const allowed = can(isEdit ? PERMISSIONS.PATIENT_MANAGE : PERMISSIONS.PATIENT_CREATE);
+  const allowed = can(isEdit ? PERMISSIONS.PATIENT_EDIT : PERMISSIONS.PATIENT_CREATE);
+  const canCollect = user.role === ROLES.RECEPTIONIST;
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+  const payAfterSave = useRef(false);
 
   const { control, handleSubmit, reset, formState: { errors } } = useForm({
     resolver: yupResolver(patientSchema),
@@ -106,6 +109,13 @@ export default function AddPatientScreen({ navigation, route }) {
     );
   }
 
+  const openPayment = patient => {
+    navigation.getParent()?.navigate(ROUTES.TAB_PAYMENTS, {
+      screen: ROUTES.RECEPTIONIST_COLLECT_PAYMENT,
+      params: { patientId: patient.id, visitType: isEdit ? 'old' : 'new' },
+    });
+  };
+
   const onSubmit = async v => {
     setFormError('');
     setSubmitting(true);
@@ -113,12 +123,19 @@ export default function AddPatientScreen({ navigation, route }) {
       if (isEdit) {
         const updated = await patientService.update(id, v);
         toast.success(`${updated.name || 'Patient'} updated`);
+        if (payAfterSave.current && canCollect) {
+          openPayment(updated);
+          return;
+        }
         navigation.goBack();
         return;
       }
       const patient = await patientService.register(v);
       const label = `${patient.name || 'Patient'} added${patient.patientCode ? ` (${patient.patientCode})` : ''}`;
-      const openDetail = () => navigation.replace(ROUTES.PATIENT_DETAIL, { id: patient.id });
+      const next = () => {
+        if (payAfterSave.current && canCollect) openPayment(patient);
+        else navigation.replace(ROUTES.PATIENT_DETAIL, { id: patient.id });
+      };
 
       if (patient.temporaryPassword) {
         // The server shows this password only once.
@@ -128,12 +145,12 @@ export default function AddPatientScreen({ navigation, route }) {
             patient.temporaryPasswordNote ||
             'Share it securely. The patient must change it at first login.'
           }`,
-          [{ text: 'OK', onPress: openDetail }],
+          [{ text: 'OK', onPress: next }],
           { cancelable: false },
         );
       } else {
         toast.success(label);
-        openDetail();
+        next();
       }
     } catch (e) {
       setFormError(e.message || 'Could not save the patient');
@@ -237,14 +254,57 @@ export default function AddPatientScreen({ navigation, route }) {
 
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-        <PrimaryButton
-          title={isEdit ? 'Save changes' : 'Save patient'}
-          icon={isEdit ? Save : UserPlus}
-          onPress={handleSubmit(onSubmit)}
-          loading={submitting}
-          style={styles.submit}
-          testID="add-patient-submit"
-        />
+        {!isEdit && canCollect ? (
+          <>
+            <PrimaryButton
+              title="Save and Pay"
+              icon={IndianRupee}
+              onPress={() => {
+                payAfterSave.current = true;
+                handleSubmit(onSubmit)();
+              }}
+              loading={submitting}
+              style={styles.submit}
+              testID="add-patient-save-pay"
+            />
+            <PrimaryButton
+              title="Cancel"
+              variant="outline"
+              onPress={() => navigation.goBack()}
+              disabled={submitting}
+              style={styles.submit}
+              testID="add-patient-cancel"
+            />
+          </>
+        ) : (
+          <>
+            <PrimaryButton
+              title={isEdit ? 'Save changes' : 'Save patient'}
+              icon={isEdit ? Save : UserPlus}
+              onPress={() => {
+                payAfterSave.current = false;
+                handleSubmit(onSubmit)();
+              }}
+              loading={submitting}
+              style={styles.submit}
+              testID="add-patient-submit"
+            />
+            {canCollect ? (
+              <PrimaryButton
+                title="Save and Pay"
+                icon={IndianRupee}
+                variant="outline"
+                onPress={() => {
+                  payAfterSave.current = true;
+                  handleSubmit(onSubmit)();
+                }}
+                loading={submitting}
+                style={styles.submit}
+                testID="add-patient-save-pay"
+              />
+            ) : null}
+          </>
+        )}
       </Screen>
     </View>
   );

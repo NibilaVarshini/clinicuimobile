@@ -28,7 +28,7 @@ const number = v => {
   return t === '' || t === null || t === undefined ? null : Number(t);
 };
 
-const VITAL_KEYS = [
+export const VITAL_KEYS = [
   ['bloodPressure', 'blood_pressure'],
   ['pulseRate', 'pulse_rate'],
   ['temperature', 'temperature'],
@@ -84,6 +84,22 @@ export function fromApi(row) {
   };
 }
 
+/** Vitals form values ({ bloodPressure: '120/80', pulseRate: '72', … }) → API fields; blanks are left out. */
+export function vitalsToApi(values) {
+  const vitals = {};
+  VITAL_KEYS.forEach(([app, api]) => {
+    const value = api === 'blood_pressure' ? text(values?.[app]) : number(values?.[app]);
+    if (value !== null) vitals[api] = value;
+  });
+  return vitals;
+}
+
+/** App vitals ({ pulseRate: 72, … }) → form strings, '' for missing values. */
+export function vitalsToForm(vitals) {
+  const s = v => (v === null || v === undefined ? '' : String(v));
+  return Object.fromEntries(VITAL_KEYS.map(([app]) => [app, s(vitals?.[app])]));
+}
+
 /** Consultation form values → body fields for POST / PUT /consultations. */
 export function toPayload(form) {
   const symptoms = String(form.symptoms || '')
@@ -91,11 +107,7 @@ export function toPayload(form) {
     .map(s => s.trim())
     .filter(Boolean);
 
-  const vitals = {};
-  VITAL_KEYS.forEach(([app, api]) => {
-    const value = api === 'blood_pressure' ? text(form.vitals?.[app]) : number(form.vitals?.[app]);
-    if (value !== null) vitals[api] = value;
-  });
+  const vitals = vitalsToApi(form.vitals);
 
   const mobility = Object.fromEntries(MOBILITY_KEYS.map(([app, api]) => [api, text(form.mobility?.[app])]));
   const hasMobility = Object.values(mobility).some(x => x !== null);
@@ -124,7 +136,7 @@ export function toForm(c) {
     observations: c?.observations || '',
     doctorNotes: c?.doctorNotes || '',
     recommendations: c?.recommendations || '',
-    vitals: Object.fromEntries(VITAL_KEYS.map(([app]) => [app, s(c?.vitals?.[app])])),
+    vitals: vitalsToForm(c?.vitals),
     mobility: Object.fromEntries(MOBILITY_KEYS.map(([app]) => [app, s(c?.mobility?.[app])])),
     revisionReason: '',
   };

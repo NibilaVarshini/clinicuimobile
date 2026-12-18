@@ -19,6 +19,7 @@ import AdminPaymentsScreen from '../screens/admin/AdminPaymentsScreen';
 import AdminReportsScreen from '../screens/admin/AdminReportsScreen';
 import DoctorDashboardScreen from '../screens/doctor/DoctorDashboardScreen';
 import ReceptionistDashboardScreen from '../screens/receptionist/ReceptionistDashboardScreen';
+import ReceptionistPaymentsScreen from '../screens/receptionist/ReceptionistPaymentsScreen';
 import PatientHomeScreen from '../screens/patient/PatientHomeScreen';
 
 import PatientListScreen from '../screens/shared/PatientListScreen';
@@ -53,6 +54,14 @@ const ReceptionistTabs = createRoleTabs([
   tab(ROUTES.TAB_DASHBOARD, 'Dashboard', LayoutDashboard, ROUTES.DASHBOARD, ReceptionistDashboardScreen),
   tab(ROUTES.TAB_APPOINTMENTS, 'Appointments', CalendarDays, ROUTES.APPOINTMENT_LIST, AppointmentListScreen),
   tab(ROUTES.TAB_PATIENTS, 'Patients', Users, ROUTES.PATIENT_LIST, PatientListScreen),
+  tab(ROUTES.TAB_PAYMENTS, 'Payments', IndianRupee, ROUTES.RECEPTIONIST_PAYMENTS, ReceptionistPaymentsScreen),
+  tab(ROUTES.TAB_MORE, 'More', Menu, ROUTES.MORE, MoreScreen),
+]);
+
+// Nurses: today's visits first (record vitals after check-in), patients, and the More menu.
+const NurseTabs = createRoleTabs([
+  tab(ROUTES.TAB_APPOINTMENTS, 'Appointments', CalendarDays, ROUTES.APPOINTMENT_LIST, AppointmentListScreen),
+  tab(ROUTES.TAB_PATIENTS, 'Patients', Users, ROUTES.PATIENT_LIST, PatientListScreen),
   tab(ROUTES.TAB_MORE, 'More', Menu, ROUTES.MORE, MoreScreen),
 ]);
 
@@ -68,5 +77,6 @@ export const ROLE_NAVIGATORS = {
   [ROLES.ADMIN]: AdminTabs,
   [ROLES.DOCTOR]: DoctorTabs,
   [ROLES.RECEPTIONIST]: ReceptionistTabs,
+  [ROLES.NURSE]: NurseTabs,
   [ROLES.PATIENT]: PatientTabs,
 };

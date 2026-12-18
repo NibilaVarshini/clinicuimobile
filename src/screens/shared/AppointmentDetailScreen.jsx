@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { CalendarDays, CalendarX, Clock, IndianRupee, FileText, Stethoscope, Pill, NotebookPen, Pencil, ShieldAlert } from 'lucide-react-native';
+import { CalendarDays, CalendarX, Clock, IndianRupee, FileText, Stethoscope, Pill, NotebookPen, Pencil, ShieldAlert, UserCheck, UserX } from 'lucide-react-native';
 import {
   AppHeader,
   Screen,
@@ -8,6 +8,8 @@ import {
   InfoRow,
   StatusBadge,
   SectionHeader,
+  PatientAssessmentSections,
+  VisitVitals,
   PatientCard,
   DoctorCard,
   PrimaryButton,
@@ -31,7 +33,7 @@ import { APPOINTMENT_STATUS } from '../../constants/appointmentStatus';
 import { ROLES } from '../../constants/roles';
 import { ROUTES } from '../../navigation/routes';
 import { colors, spacing, typography, radius } from '../../theme';
-import { formatDate, formatTime } from '../../utils/date';
+import { formatDate, formatTime, todayISO } from '../../utils/date';
 
 /** Statuses a patient may still cancel (the server also enforces a cut-off before the start time). */
 const PATIENT_CANCELLABLE = [APPOINTMENT_STATUS.PENDING, APPOINTMENT_STATUS.CONFIRMED];
@@ -39,6 +41,13 @@ const PATIENT_CANCELLABLE = [APPOINTMENT_STATUS.PENDING, APPOINTMENT_STATUS.CONF
 /** Appointment statuses the server accepts a consultation for. */
 const CONSULTABLE = [APPOINTMENT_STATUS.WAITING, APPOINTMENT_STATUS.IN_CONSULTATION, APPOINTMENT_STATUS.COMPLETED];
 const AWAITING_CHECK_IN = [APPOINTMENT_STATUS.PENDING, APPOINTMENT_STATUS.CONFIRMED];
+
+/** True once the visit's start time has passed (No Show is only allowed then; the server checks too). */
+const hasStarted = appointment => {
+  if (!appointment.date || !appointment.time) return false;
+  const start = new Date(`${appointment.date}T${appointment.time}:00`);
+  return !Number.isNaN(start.getTime()) && start.getTime() <= Date.now();
+};
 
 const consultationBadge = status =>
   status === CONSULTATION_STATUS.COMPLETED ? 'completed' : status === CONSULTATION_STATUS.DRAFT ? 'pending' : 'in_consultation';
@@ -48,6 +57,7 @@ export default function AppointmentDetailScreen({ navigation, route }) {
   const confirm = useConfirm();
   const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(null); // 'checkIn' | 'confirm' | 'noShow'
   const isPatient = user.role === ROLES.PATIENT;
 
   // The server only returns appointments the user may see (404 otherwise),
@@ -99,6 +109,29 @@ export default function AppointmentDetailScreen({ navigation, route }) {
 
   const { appointment, consultation, patient, doctor, consultations = [], prescriptions = [], doctorsById = {} } = data;
   const isDoctorView = user.role === ROLES.DOCTOR;
+  const isNurse = user.role === ROLES.NURSE;
+  // Vitals: the nurse records them after check-in, before the consultation starts
+  // (the server enforces this); afterwards the doctor adjusts them in the notes.
+  const vitals = appointment.vitals;
+  const consultationStarted = !!(appointment.consultation || consultation);
+  const canEditVitals =
+    can(PERMISSIONS.VITALS_EDIT) && appointment.status === APPOINTMENT_STATUS.WAITING && !consultationStarted;
+  const showVitals =
+    (isNurse || isDoctorView || user.role === ROLES.ADMIN) &&
+    (!!vitals || CONSULTABLE.includes(appointment.status) || (isNurse && AWAITING_CHECK_IN.includes(appointment.status)));
+  let vitalsLockedHint = '';
+  if (isNurse && !canEditVitals) {
+    vitalsLockedHint = AWAITING_CHECK_IN.includes(appointment.status)
+      ? 'Vitals can be recorded once the front desk checks the patient in.'
+      : consultationStarted
+        ? 'The consultation has started. The doctor updates vitals in the consultation notes.'
+        : '';
+  }
+  const saveVitals = async values => {
+    await appointmentService.saveVitals(appointment.id, values);
+    toast.success('Vitals saved');
+    reload();
+  };
   const medicalHistory = patient?.medicalHistory || [];
   const allergies = patient?.allergies || [];
   const documents = patient?.documents || [];
@@ -126,6 +159,54 @@ export default function AppointmentDetailScreen({ navigation, route }) {
   const openNotes = () => navigation.navigate(ROUTES.CONSULTATION, { appointmentId: appointment.id });
   const openRx = () => navigation.push(ROUTES.PRESCRIPTION_DETAIL, { id: rx.id });
   const editRx = () => navigation.navigate(ROUTES.EDIT_PRESCRIPTION, { consultationId: consultation.id });
+
+  // Front desk workflow (server rules): Booked -> Confirmed (staff, own doctor) ->
+  // Checked In (staff, from the visit day); No Show (staff, own doctor) after the start time.
+  const isStaff = user.role === ROLES.ADMIN || user.role === ROLES.RECEPTIONIST;
+  const isOwnDoctor =
+    user.role === ROLES.DOCTOR && user.doctorId != null && String(user.doctorId) === appointment.doctorId;
+  const awaitingCheckIn = AWAITING_CHECK_IN.includes(appointment.status);
+  const onVisitDay = !!appointment.date && appointment.date <= todayISO();
+  const canCheckIn = isStaff && awaitingCheckIn && onVisitDay;
+  const canConfirm = (isStaff || isOwnDoctor) && appointment.status === APPOINTMENT_STATUS.PENDING;
+  const canNoShow = (isStaff || isOwnDoctor) && awaitingCheckIn && hasStarted(appointment);
+  const showFrontDesk = canCheckIn || canConfirm || canNoShow || (isStaff && awaitingCheckIn);
+
+  const runStatus = async (key, action, message) => {
+    if (statusBusy) return;
+    setStatusBusy(key);
+    try {
+      await action();
+      toast.success(message);
+    } catch (e) {
+      toast.error(e.message || 'Could not update the appointment');
+    } finally {
+      setStatusBusy(null);
+      // Also after a failure: a Booked check-in may have been confirmed before the second step failed.
+      reload();
+    }
+  };
+
+  const checkIn = () =>
+    runStatus('checkIn', () => appointmentService.checkIn(appointment.id, appointment.status), 'Patient checked in');
+
+  const confirmVisit = () =>
+    runStatus(
+      'confirm',
+      () => appointmentService.setStatus(appointment.id, APPOINTMENT_STATUS.CONFIRMED),
+      'Appointment confirmed',
+    );
+
+  const markNoShow = async () => {
+    const ok = await confirm({
+      title: 'Mark as no show?',
+      message: `${appointment.patient?.name || 'The patient'} did not come for the visit at ${formatTime(appointment.time)}.`,
+      confirmText: 'Mark no show',
+      destructive: true,
+    });
+    if (!ok) return;
+    runStatus('noShow', () => appointmentService.setStatus(appointment.id, APPOINTMENT_STATUS.NO_SHOW), 'Marked as no show');
+  };
 
   const cancel = async () => {
     const ok = await confirm({
@@ -175,6 +256,63 @@ export default function AppointmentDetailScreen({ navigation, route }) {
           ) : null}
           <InfoRow label="Booked on" value={appointment.createdAt ? formatDate(appointment.createdAt) : '—'} last />
         </Card>
+
+        {showVitals ? (
+          <>
+            <SectionHeader title="Vitals" />
+            <VisitVitals vitals={vitals} canEdit={canEditVitals} onSave={saveVitals} lockedHint={vitalsLockedHint} />
+          </>
+        ) : null}
+
+        {showFrontDesk ? (
+          <>
+            <SectionHeader title="Front desk" />
+            <Card>
+              {isStaff && awaitingCheckIn && !onVisitDay ? (
+                <Text style={styles.hint}>Check-in opens on the day of the visit.</Text>
+              ) : null}
+              {canCheckIn ? (
+                <PrimaryButton
+                  title="Check in"
+                  icon={UserCheck}
+                  onPress={checkIn}
+                  loading={statusBusy === 'checkIn'}
+                  disabled={!!statusBusy && statusBusy !== 'checkIn'}
+                  testID="appointment-check-in"
+                />
+              ) : null}
+              {canConfirm || canNoShow ? (
+                <View style={styles.buttonRow}>
+                  {canConfirm ? (
+                    <PrimaryButton
+                      title="Confirm"
+                      variant="outline"
+                      size="sm"
+                      onPress={confirmVisit}
+                      loading={statusBusy === 'confirm'}
+                      disabled={!!statusBusy && statusBusy !== 'confirm'}
+                      style={styles.flexButton}
+                      testID="appointment-confirm"
+                    />
+                  ) : null}
+                  {canNoShow ? (
+                    <PrimaryButton
+                      title="No show"
+                      icon={UserX}
+                      variant="dangerOutline"
+                      size="sm"
+                      onPress={markNoShow}
+                      loading={statusBusy === 'noShow'}
+                      disabled={!!statusBusy && statusBusy !== 'noShow'}
+                      style={styles.flexButton}
+                      testID="appointment-no-show"
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+            </Card>
+          </>
+        ) : null}
 
         {canWriteNotes ? (
           <>
@@ -294,6 +432,11 @@ export default function AppointmentDetailScreen({ navigation, route }) {
             style={styles.cancel}
             testID="appointment-cancel"
           />
+        ) : null}
+
+        {isDoctorView && patient?.id ? (
+          // The patient's chart: complaints, history, examination (incl. palpation), diagnosis.
+          <PatientAssessmentSections patientId={patient.id} canEdit={isDoctorView} />
         ) : null}
 
         {isDoctorView && patient ? (

@@ -171,6 +171,22 @@ export const documentFromApi = row => ({
   authorUserId: row.uploaded_by?.user_id ?? null,
 });
 
+/** Re-evaluation form values -> POST / PUT body. */
+const reevaluationBody = row => ({
+  reevaluation_date: row.date,
+  findings: str(row.findings).trim(),
+  pain_score: toNumber(row.pain),
+  plan: str(row.plan).trim(),
+});
+
+/** Follow-up form values -> POST / PUT body. */
+const followUpBody = row => ({
+  follow_up_date: row.date,
+  findings: str(row.findings).trim(),
+  next_follow_up_date: row.nextDate || null,
+  remarks: str(row.remarks).trim(),
+});
+
 /** GET …/chart response -> what PatientDetailScreen renders. */
 export function chartFromApi(data = {}) {
   const assessment = data.assessment || {};
@@ -210,31 +226,55 @@ const patientChartService = {
   },
 
   async addReevaluation(patientId, row) {
-    const data = unwrap(
-      await apiClient.post(`${path(patientId)}/reevaluations`, {
-        reevaluation_date: row.date,
-        findings: str(row.findings).trim(),
-        pain_score: toNumber(row.pain),
-        plan: str(row.plan).trim(),
-      }),
+    return reevaluationFromApi(unwrap(await apiClient.post(`${path(patientId)}/reevaluations`, reevaluationBody(row))));
+  },
+
+  async updateReevaluation(patientId, id, row) {
+    return reevaluationFromApi(
+      unwrap(await apiClient.put(`${path(patientId)}/reevaluations/${id}`, reevaluationBody(row))),
     );
-    return reevaluationFromApi(data);
+  },
+
+  async deleteReevaluation(patientId, id) {
+    unwrap(await apiClient.delete(`${path(patientId)}/reevaluations/${id}`));
   },
 
   async addFollowUp(patientId, row) {
-    const data = unwrap(
-      await apiClient.post(`${path(patientId)}/follow-ups`, {
-        follow_up_date: row.date,
-        findings: str(row.findings).trim(),
-        next_follow_up_date: row.nextDate || null,
-        remarks: str(row.remarks).trim(),
-      }),
-    );
-    return followUpFromApi(data);
+    return followUpFromApi(unwrap(await apiClient.post(`${path(patientId)}/follow-ups`, followUpBody(row))));
+  },
+
+  async updateFollowUp(patientId, id, row) {
+    return followUpFromApi(unwrap(await apiClient.put(`${path(patientId)}/follow-ups/${id}`, followUpBody(row))));
+  },
+
+  async deleteFollowUp(patientId, id) {
+    unwrap(await apiClient.delete(`${path(patientId)}/follow-ups/${id}`));
   },
 
   async addNote(patientId, text) {
     return noteFromApi(unwrap(await apiClient.post(`${path(patientId)}/notes`, { text: str(text).trim() })));
+  },
+
+  /** `note` is a row from chartFromApi (its server id is `noteId`). Admin or the author only. */
+  async updateNote(patientId, note, text) {
+    return noteFromApi(
+      unwrap(await apiClient.put(`${path(patientId)}/notes/${note.noteId}`, { text: str(text).trim() })),
+    );
+  },
+
+  async deleteNote(patientId, note) {
+    unwrap(await apiClient.delete(`${path(patientId)}/notes/${note.noteId}`));
+  },
+
+  /** Changes only the display name. Admin or the uploader only. */
+  async renameDocument(patientId, id, name) {
+    return documentFromApi(
+      unwrap(await apiClient.patch(`${path(patientId)}/documents/${id}`, { name: str(name).trim() })),
+    );
+  },
+
+  async deleteDocument(patientId, id) {
+    unwrap(await apiClient.delete(`${path(patientId)}/documents/${id}`));
   },
 
   /** `asset` is { uri, type, fileName } from the image picker. */

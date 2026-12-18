@@ -4,9 +4,12 @@ import { ROLES } from './roles';
 export const PERMISSIONS = {
   DOCTOR_MANAGE: 'doctor:manage',
   RECEPTIONIST_MANAGE: 'receptionist:manage',
+  NURSE_MANAGE: 'nurse:manage',
   PATIENT_VIEW_ALL: 'patient:viewAll',
   PATIENT_CREATE: 'patient:create',
   PATIENT_MANAGE: 'patient:manage',
+  // Edit a patient's personal details (doctors: only patients they see; the server checks).
+  PATIENT_EDIT: 'patient:edit',
   APPOINTMENT_VIEW_ALL: 'appointment:viewAll',
   APPOINTMENT_CREATE: 'appointment:create',
   APPOINTMENT_MANAGE: 'appointment:manage',
@@ -15,6 +18,8 @@ export const PERMISSIONS = {
   PRESCRIPTION_VIEW: 'prescription:view',
   PRESCRIPTION_EDIT: 'prescription:edit',
   TREATMENT_EDIT: 'treatment:edit',
+  // Record a checked-in visit's vitals before the consultation (nurse; the server checks).
+  VITALS_EDIT: 'vitals:edit',
   SCHEDULE_EDIT_OWN: 'schedule:editOwn',
   MEDICINE_MANAGE: 'medicine:manage',
   REPORTS_VIEW: 'reports:view',
@@ -28,6 +33,7 @@ export const ROLE_PERMISSIONS = {
   [ROLES.ADMIN]: Object.values(P),
   [ROLES.DOCTOR]: [
     P.PATIENT_VIEW_ALL,
+    P.PATIENT_EDIT,
     P.APPOINTMENT_VIEW_ALL,
     P.CONSULTATION_VIEW,
     P.CONSULTATION_EDIT,
@@ -40,10 +46,13 @@ export const ROLE_PERMISSIONS = {
     P.PATIENT_VIEW_ALL,
     P.PATIENT_CREATE,
     P.PATIENT_MANAGE,
+    P.PATIENT_EDIT,
     P.APPOINTMENT_VIEW_ALL,
     P.APPOINTMENT_CREATE,
     P.APPOINTMENT_MANAGE,
   ],
+  // Nurses record vitals for checked-in visits; they read appointments and basic patient details.
+  [ROLES.NURSE]: [P.PATIENT_VIEW_ALL, P.APPOINTMENT_VIEW_ALL, P.VITALS_EDIT],
   // Patients book for themselves; the server ignores any patient_id they send.
   [ROLES.PATIENT]: [P.APPOINTMENT_CREATE, P.CONSULTATION_VIEW, P.PRESCRIPTION_VIEW],
 };

@@ -34,6 +34,7 @@ const PROFILE_ID_FIELDS = {
   [ROLES.DOCTOR]: { field: 'doctorId', profile: 'doctor', key: 'doctor_id' },
   [ROLES.PATIENT]: { field: 'patientId', profile: 'patient', key: 'patient_id' },
   [ROLES.RECEPTIONIST]: { field: 'receptionistId', profile: 'receptionist', key: 'receptionist_id' },
+  [ROLES.NURSE]: { field: 'nurseId', profile: 'nurse', key: 'nurse_id' },
 };
 
 /** True when the user needs a profile id for its role but the server has not provided one. */

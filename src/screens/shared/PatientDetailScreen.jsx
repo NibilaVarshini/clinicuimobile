@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Phone, Calendar, CalendarPlus, Pencil } from 'lucide-react-native';
 import {
   AppHeader,
@@ -29,6 +29,8 @@ import prescriptionService from '../../services/prescriptionService';
 import doctorService from '../../services/doctorService';
 import treatmentService from '../../services/treatmentService';
 import patientChartService, { parseList } from '../../services/patientChartService';
+import { createCharge, listChargesByPatient } from '../../services/patientChargeService';
+import { rupees } from '../admin/adminFormat';
 import { PERMISSIONS } from '../../constants/permissions';
 import { ROLES } from '../../constants/roles';
 import { APPOINTMENT_STATUS } from '../../constants/appointmentStatus';
@@ -55,12 +57,36 @@ const EMPTY_CHART = { assessment: EMPTY_ASSESSMENT, version: 0, reevaluations: [
 /** Re-evaluations and follow-ups are shown oldest first, as the API returns them. */
 const byDateThenId = (x, y) => (x.date || '').localeCompare(y.date || '') || Number(x.id) - Number(y.id);
 
+/** Replaces the item with the same id, or appends it. */
+const upsert = (list, item) => [...list.filter(x => x.id !== item.id), item];
+
+/** Rows that can be deleted from the edit form, and how the confirmation names them. */
+const DELETE_LABELS = { reevaluation: 're-evaluation', followUp: 'follow-up', note: 'note', document: 'document' };
+
+/**
+ * Native confirmation: unlike the app's dialog (a Modal at the root), Alert
+ * also shows reliably on top of the open form Modal on iOS.
+ */
+const confirmDelete = label =>
+  new Promise(resolve => {
+    Alert.alert(`Delete this ${label}?`, 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Delete', style: 'destructive', onPress: () => resolve(true) },
+    ]);
+  });
+
 const FIELD_COLUMNS = [
   { key: 'field', label: 'Field', flex: 1.1 },
   { key: 'record', label: 'Record', flex: 1.4 },
 ];
 const EMPTY_FOLLOW_UP = { date: '', findings: '', nextDate: '', remarks: '' };
 const EMPTY_REEVAL = { date: '', pain: '', findings: '', plan: '' };
+const EMPTY_PAYMENT = { treatment: '', amount: '' };
+const PAYMENT_COLUMNS = [
+  { key: 'treatment', label: 'Treatment', flex: 1.4 },
+  { key: 'amount', label: 'Amount', flex: 0.8 },
+  { key: 'status', label: 'Status', flex: 0.8 },
+];
 
 const INACTIVE = [APPOINTMENT_STATUS.CANCELLED, APPOINTMENT_STATUS.NO_SHOW, APPOINTMENT_STATUS.COMPLETED];
 
@@ -155,6 +181,8 @@ export default function PatientDetailScreen({ navigation, route }) {
   const canSeeClinical = can(PERMISSIONS.CONSULTATION_VIEW);
   const canSeeRx = can(PERMISSIONS.PRESCRIPTION_VIEW);
   const canAdd = user.role === ROLES.DOCTOR;
+  const canSeePayments = user.role === ROLES.DOCTOR || user.role === ROLES.RECEPTIONIST || user.role === ROLES.ADMIN;
+  const canCollect = user.role === ROLES.RECEPTIONIST;
   // Receptionists have no access to clinical data (the API answers 403).
   const canLoadChart = canSeeClinical && user.role !== ROLES.RECEPTIONIST;
   const patientId = route.params?.id;
@@ -164,21 +192,25 @@ export default function PatientDetailScreen({ navigation, route }) {
   const [medicalDraft, setMedicalDraft] = useState({ allergies: '', history: '' });
   const [viewDoc, setViewDoc] = useState(null);
   const [addKind, setAddKind] = useState(null);
+  // Set when the open form edits an existing re-evaluation, follow-up, note or document.
+  const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState('');
   const [formDraft, setFormDraft] = useState(EMPTY_ASSESSMENT);
   const [rowDraft, setRowDraft] = useState(EMPTY_FOLLOW_UP);
+  const [paymentDraft, setPaymentDraft] = useState(EMPTY_PAYMENT);
 
   const { data, loading, error, reload } = useDetail(route, async id => {
     if (user.role === ROLES.PATIENT && String(id) !== String(user.patientId)) {
       throw new Error('You do not have access to this record.');
     }
-    const [patient, appointments, consultations, prescriptions, doctors, treatments, chartResult] = await Promise.all([
+    const [patient, appointments, consultations, prescriptions, doctors, treatments, charges, chartResult] = await Promise.all([
       patientService.get(id),
       appointmentService.listByPatient(id).catch(() => []),
       canSeeClinical ? consultationService.listByPatient(id).catch(() => []) : Promise.resolve([]),
       canSeeRx ? prescriptionService.listByPatient(id).catch(() => []) : Promise.resolve([]),
       doctorService.list().catch(() => []),
       canSeeClinical ? treatmentService.listByPatient(id).catch(() => []) : Promise.resolve([]),
+      canSeePayments ? listChargesByPatient(id).catch(() => []) : Promise.resolve([]),
       // A chart failure must not hide the rest of the patient record.
       canLoadChart
         ? patientChartService
@@ -193,6 +225,7 @@ export default function PatientDetailScreen({ navigation, route }) {
       consultations: consultations || [],
       prescriptions: prescriptions || [],
       treatments: asTreatments(treatments),
+      charges: charges || [],
       doctorsById: Object.fromEntries((doctors || []).map(d => [d.id, d])),
       chart: chartResult.chart,
       chartError: chartResult.chartError,
@@ -204,11 +237,24 @@ export default function PatientDetailScreen({ navigation, route }) {
     setChart(data?.chart || EMPTY_CHART);
   }, [data]);
 
+  // Without the loaded chart (and its version) edits could overwrite data, so editing waits for it.
+  const canEditChart = canAdd && !data?.chartError;
+  const canEditPatient = can(PERMISSIONS.PATIENT_EDIT);
+
+  const closeModal = () => {
+    setAddKind(null);
+    setEditingId(null);
+  };
+
+  /** Notes and documents: Admin, or the doctor who wrote / uploaded them (the server checks too). */
+  const ownsRow = row =>
+    user.role === ROLES.ADMIN || (row?.authorUserId != null && String(row.authorUserId) === String(user.id));
+
   /** A 409 means another user saved the assessment since we loaded it: reload instead of overwriting. */
   const saveFailed = (e, fallback) => {
     if (e.status === 409) {
       toast.error('Someone else changed this chart. Loading the latest version.');
-      setAddKind(null);
+      closeModal();
       reload();
       return;
     }
@@ -222,10 +268,48 @@ export default function PatientDetailScreen({ navigation, route }) {
         history: (data?.patient?.medicalHistory || []).join('\n'),
       });
     }
+    setEditingId(null);
     setDraft('');
     setFormDraft(mergeAssessment(assessment));
     setRowDraft(kind === 'reevaluation' ? { ...EMPTY_REEVAL, date: todayISO() } : { ...EMPTY_FOLLOW_UP, date: todayISO() });
     setAddKind(kind);
+  };
+
+  /** Re-evaluation / follow-up row tapped: the same form, filled in, saved with PUT. */
+  const openEditRow = (kind, row) => {
+    const list = kind === 'reevaluation' ? chart.reevaluations : chart.followUps;
+    const item = list.find(r => r.id === row.id);
+    if (!item) return;
+    setRowDraft(
+      kind === 'reevaluation'
+        ? { date: item.date, pain: item.pain, findings: item.findings, plan: item.plan }
+        : { date: item.date, findings: item.findings, nextDate: item.nextDate, remarks: item.remarks },
+    );
+    setEditingId(item.id);
+    setAddKind(kind);
+  };
+
+  /** The Notes table mixes chart notes ("note-…") with notes taken from consultations. */
+  const openNote = row => {
+    const note = chart.notes.find(n => n.id === row.id);
+    if (!note) {
+      const consultation = (data?.consultations || []).find(c => c.id === row.id);
+      if (consultation?.appointmentId) {
+        navigation.navigate(ROUTES.CONSULTATION, { appointmentId: consultation.appointmentId });
+      }
+      return;
+    }
+    if (!ownsRow(note)) {
+      toast.error('Only the doctor who wrote this note can change it.');
+      return;
+    }
+    setDraft(note.text);
+    setEditingId(note.id);
+    setAddKind('note');
+  };
+
+  const openSession = row => {
+    if (row.appointmentId) navigation.navigate(ROUTES.CONSULTATION, { appointmentId: row.appointmentId });
   };
 
   const toggleDay = day => {
@@ -293,14 +377,72 @@ export default function PatientDetailScreen({ navigation, route }) {
     }
   };
 
-  const openDocument = row => {
-    const document = chart.documents.find(d => d.id === row.id);
-    if (!document) return;
+  const openPayment = () => {
+    setPaymentDraft({
+      treatment: assessment.treatment?.plan || diagnosisText || '',
+      amount: '',
+    });
+    setAddKind('payment');
+  };
+
+  const collectCharge = charge => {
+    navigation.getParent()?.navigate(ROUTES.TAB_PAYMENTS, {
+      screen: ROUTES.RECEPTIONIST_COLLECT_PAYMENT,
+      params: { patientId: patient.id, visitType: 'treatment', chargeId: charge.id },
+    });
+  };
+
+  /** Doctor sends a treatment charge to reception (Payment section). */
+  const savePayment = async () => {
+    setSaving(true);
+    try {
+      await createCharge({
+        patientId: patient.id,
+        patientName: patient.name,
+        patientCode: patient.patientCode,
+        patientPhone: patient.phone || '',
+        doctorId: user.doctorId || null,
+        doctorName: user.name || '',
+        treatment: paymentDraft.treatment,
+        amount: paymentDraft.amount,
+      });
+      closeModal();
+      setPaymentDraft(EMPTY_PAYMENT);
+      toast.success('Payment sent to reception');
+      await reload();
+    } catch (e) {
+      toast.error(e.message || 'Could not add the payment');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const viewDocument = document => {
     if (!document.isImage) {
       toast.error('Only photos can be previewed in the app.');
       return;
     }
     setViewDoc(document);
+  };
+
+  /** The uploader (or an Admin) gets rename / delete / view; everyone else views. */
+  const openDocument = row => {
+    const document = chart.documents.find(d => d.id === row.id);
+    if (!document) return;
+    if (canEditChart && ownsRow(document)) {
+      setDraft(document.name);
+      setEditingId(document.id);
+      setAddKind('document');
+      return;
+    }
+    viewDocument(document);
+  };
+
+  /** From the document form: close it first; iOS cannot show the viewer while it is still closing. */
+  const viewEditingDocument = () => {
+    const document = chart.documents.find(d => d.id === editingId);
+    closeModal();
+    if (document) setTimeout(() => viewDocument(document), 350);
   };
 
   /** Client-side checks before calling the API. Returns an error message or ''. */
@@ -316,11 +458,16 @@ export default function PatientDetailScreen({ navigation, route }) {
       return 'Enter the re-evaluation date and findings';
     }
     if (addKind === 'note' && !draft.trim()) return 'Enter the note';
+    if (addKind === 'document' && !draft.trim()) return 'Enter the document name';
     return '';
   };
 
   const saveDraft = async () => {
     if (saving) return;
+    if (addKind === 'payment') {
+      await savePayment();
+      return;
+    }
     const problem = draftError();
     if (problem) {
       toast.error(problem);
@@ -338,14 +485,31 @@ export default function PatientDetailScreen({ navigation, route }) {
         );
         setChart(current => ({ ...current, assessment: result.assessment, version: result.version }));
       } else if (addKind === 'followUp') {
-        const row = await patientChartService.addFollowUp(patientId, rowDraft);
-        setChart(current => ({ ...current, followUps: [...current.followUps, row].sort(byDateThenId) }));
+        const row = editingId
+          ? await patientChartService.updateFollowUp(patientId, editingId, rowDraft)
+          : await patientChartService.addFollowUp(patientId, rowDraft);
+        setChart(current => ({ ...current, followUps: upsert(current.followUps, row).sort(byDateThenId) }));
       } else if (addKind === 'reevaluation') {
-        const row = await patientChartService.addReevaluation(patientId, rowDraft);
-        setChart(current => ({ ...current, reevaluations: [...current.reevaluations, row].sort(byDateThenId) }));
+        const row = editingId
+          ? await patientChartService.updateReevaluation(patientId, editingId, rowDraft)
+          : await patientChartService.addReevaluation(patientId, rowDraft);
+        setChart(current => ({ ...current, reevaluations: upsert(current.reevaluations, row).sort(byDateThenId) }));
+      } else if (addKind === 'note' && editingId) {
+        const note = await patientChartService.updateNote(
+          patientId,
+          chart.notes.find(n => n.id === editingId),
+          draft,
+        );
+        setChart(current => ({ ...current, notes: current.notes.map(n => (n.id === note.id ? note : n)) }));
       } else if (addKind === 'note') {
         const note = await patientChartService.addNote(patientId, draft);
         setChart(current => ({ ...current, notes: [note, ...current.notes] }));
+      } else if (addKind === 'document') {
+        const document = await patientChartService.renameDocument(patientId, editingId, draft);
+        setChart(current => ({
+          ...current,
+          documents: current.documents.map(d => (d.id === document.id ? document : d)),
+        }));
       } else if (addKind === 'medicalInfo') {
         await patientChartService.updateMedicalInfo(patientId, {
           allergies: parseList(medicalDraft.allergies),
@@ -353,7 +517,7 @@ export default function PatientDetailScreen({ navigation, route }) {
         });
         reload();
       }
-      setAddKind(null);
+      closeModal();
       setDraft('');
       toast.success('Saved');
     } catch (e) {
@@ -361,6 +525,50 @@ export default function PatientDetailScreen({ navigation, route }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Delete button of the edit form (re-evaluation, follow-up, note or document). */
+  const deleteEditing = async () => {
+    const kind = addKind;
+    const id = editingId;
+    if (saving || !id || !DELETE_LABELS[kind]) return;
+    if (!(await confirmDelete(DELETE_LABELS[kind]))) return;
+    setSaving(true);
+    try {
+      if (kind === 'reevaluation') {
+        await patientChartService.deleteReevaluation(patientId, id);
+        setChart(current => ({ ...current, reevaluations: current.reevaluations.filter(r => r.id !== id) }));
+      } else if (kind === 'followUp') {
+        await patientChartService.deleteFollowUp(patientId, id);
+        setChart(current => ({ ...current, followUps: current.followUps.filter(r => r.id !== id) }));
+      } else if (kind === 'note') {
+        await patientChartService.deleteNote(patientId, chart.notes.find(n => n.id === id));
+        setChart(current => ({ ...current, notes: current.notes.filter(n => n.id !== id) }));
+      } else if (kind === 'document') {
+        await patientChartService.deleteDocument(patientId, id);
+        setChart(current => ({ ...current, documents: current.documents.filter(d => d.id !== id) }));
+      }
+      closeModal();
+      setDraft('');
+      toast.success('Deleted');
+    } catch (e) {
+      saveFailed(e, 'Could not delete. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const modalTitle = () => {
+    const editing = !!editingId;
+    if (addKind === 'payment') return 'Add payment';
+    if (addKind === 'document') return 'Medical document';
+    if (addKind === 'treatment') return 'Edit treatment';
+    if (addKind === 'followUp') return editing ? 'Edit follow up' : 'Add follow up';
+    if (addKind === 'reevaluation') return editing ? 'Edit re-evaluation' : 'Add re-evaluation';
+    if (addKind === 'medicalInfo') return 'Allergies & medical history';
+    if (addKind === 'note') return editing ? 'Edit note' : 'Add note';
+    // Section forms open pre-filled, so they edit.
+    return (ASSESSMENT_FORMS[addKind]?.title || 'Add details').replace(/^Add /, 'Edit ');
   };
 
   const call = async phone => {
@@ -388,8 +596,9 @@ export default function PatientDetailScreen({ navigation, route }) {
     );
   }
 
-  const { patient, appointments, consultations, prescriptions, treatments, doctorsById, chartError } = data;
-  const canEditChart = canAdd && !chartError;
+  const { patient, appointments, consultations, prescriptions, treatments, charges, doctorsById, chartError } = data;
+  const editPatient = () => navigation.navigate(ROUTES.EDIT_PATIENT, { id: patient.id });
+  const editingDocument = addKind === 'document' ? chart.documents.find(d => d.id === editingId) : null;
   const assigned = doctorsById[patient.assignedDoctorId];
   const allergies = patient.allergies || [];
   const emergency = patient.emergencyContact || {};
@@ -426,6 +635,12 @@ export default function PatientDetailScreen({ navigation, route }) {
   const latestVitals = latestConsult?.vitals || {};
   const complaintsText = assessment.complaints || issues.join(', ');
   const diagnosisText = assessment.diagnosis || latestConsult?.diagnosis || '';
+  const paymentRows = (charges || []).map(charge => ({
+    id: charge.id,
+    treatment: charge.treatment,
+    amount: rupees(charge.amount),
+    status: charge.status || 'Pending',
+  }));
   const observationFromConsult = latestConsult?.observations || '';
   const testingFromConsult = [
     latestConsult?.mobility?.rangeOfMotion,
@@ -475,11 +690,11 @@ export default function PatientDetailScreen({ navigation, route }) {
         back
         right={
           <>
-            {can(PERMISSIONS.PATIENT_MANAGE) ? (
+            {canEditPatient ? (
               <HeaderIconButton
                 icon={Pencil}
                 label="Edit patient"
-                onPress={() => navigation.navigate(ROUTES.EDIT_PATIENT, { id: patient.id })}
+                onPress={editPatient}
                 color={colors.primary}
               />
             ) : null}
@@ -535,7 +750,12 @@ export default function PatientDetailScreen({ navigation, route }) {
           </View>
         </Card>
 
-        <SectionHeader title="Patient details" />
+        <SectionHeader
+          title="Patient details"
+          onAdd={canEditPatient ? editPatient : undefined}
+          addIcon={Pencil}
+          addLabel="Edit"
+        />
         <RecordTable
           fit
           columns={FIELD_COLUMNS}
@@ -547,7 +767,7 @@ export default function PatientDetailScreen({ navigation, route }) {
           ]}
         />
 
-        <SectionHeader title="Contact details" onAdd={canEditChart ? () => openAdd('contact') : undefined} />
+        <SectionHeader title="Contact details" onAdd={canEditChart ? () => openAdd('contact') : undefined} addIcon={Pencil} addLabel="Edit" />
         <RecordTable
           fit
           columns={FIELD_COLUMNS}
@@ -569,23 +789,39 @@ export default function PatientDetailScreen({ navigation, route }) {
           ]}
         />
 
-        {chartError ? (
-          <Card>
-            <Text style={styles.muted}>{chartError}</Text>
-            <PrimaryButton title="Retry" variant="outline" onPress={reload} style={styles.blockGap} />
-          </Card>
+        {canSeePayments && !canSeeClinical ? (
+          <>
+            <SectionHeader title="Payment" />
+            <RecordTable fit columns={PAYMENT_COLUMNS} rows={paymentRows} empty="No treatment payments yet." />
+            {canCollect && (charges || []).some(charge => charge.status !== 'Paid') ? (
+              <PrimaryButton
+                title="Collect pending payment"
+                onPress={() => collectCharge((charges || []).find(charge => charge.status !== 'Paid'))}
+                style={styles.collectBtn}
+              />
+            ) : null}
+          </>
         ) : null}
 
         {canSeeClinical ? (
           <>
-            <SectionHeader title="Complaints" onAdd={canEditChart ? () => openAdd('complaints') : undefined} />
+            {chartError ? (
+              // Without the loaded chart (and its version) edits could overwrite data, so "+" stays hidden.
+              <Card style={styles.chartError}>
+                <Text style={styles.chartErrorText}>
+                  Couldn't load the patient chart: {chartError}.{canAdd ? ' Editing is turned off until it loads.' : ''}
+                </Text>
+                <PrimaryButton title="Try again" variant="outline" size="sm" onPress={reload} style={styles.chartRetry} />
+              </Card>
+            ) : null}
+            <SectionHeader title="Complaints" onAdd={canEditChart ? () => openAdd('complaints') : undefined} addIcon={Pencil} addLabel="Edit" />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
               rows={[{ id: 'complaints', field: 'Chief complaints', record: complaintsText }, ...painTable]}
             />
 
-            <SectionHeader title="History" onAdd={canEditChart ? () => openAdd('history') : undefined} />
+            <SectionHeader title="History" onAdd={canEditChart ? () => openAdd('history') : undefined} addIcon={Pencil} addLabel="Edit" />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
@@ -602,6 +838,8 @@ export default function PatientDetailScreen({ navigation, route }) {
             <SectionHeader
               title="Allergies & medical history"
               onAdd={canEditChart ? () => openAdd('medicalInfo') : undefined}
+              addIcon={Pencil}
+              addLabel="Edit"
             />
             <RecordTable
               fit
@@ -616,7 +854,7 @@ export default function PatientDetailScreen({ navigation, route }) {
               ]}
             />
 
-            <SectionHeader title="Examination" onAdd={canEditChart ? () => openAdd('examination') : undefined} />
+            <SectionHeader title="Examination" onAdd={canEditChart ? () => openAdd('examination') : undefined} addIcon={Pencil} addLabel="Edit" />
             <Text style={styles.subhead}>Observation</Text>
             <RecordTable fit columns={FIELD_COLUMNS} rows={observationTable} />
             <Text style={[styles.subhead, styles.blockGap]}>Palpation</Text>
@@ -624,7 +862,7 @@ export default function PatientDetailScreen({ navigation, route }) {
             <Text style={[styles.subhead, styles.blockGap]}>Testing</Text>
             <RecordTable fit columns={FIELD_COLUMNS} rows={testingTable} />
 
-            <SectionHeader title="Diagnosis" onAdd={canEditChart ? () => openAdd('diagnosis') : undefined} />
+            <SectionHeader title="Diagnosis" onAdd={canEditChart ? () => openAdd('diagnosis') : undefined} addIcon={Pencil} addLabel="Edit" />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
@@ -634,7 +872,7 @@ export default function PatientDetailScreen({ navigation, route }) {
               ]}
             />
 
-            <SectionHeader title="Treatment" onAdd={canEditChart ? () => openAdd('treatment') : undefined} />
+            <SectionHeader title="Treatment" onAdd={canEditChart ? () => openAdd('treatment') : undefined} addIcon={Pencil} addLabel="Edit" />
             <RecordTable
               fit
               columns={FIELD_COLUMNS}
@@ -675,6 +913,13 @@ export default function PatientDetailScreen({ navigation, route }) {
               empty="No treatment days selected."
             />
 
+            {canSeePayments ? (
+              <>
+                <SectionHeader title="Payment" onAdd={canAdd ? openPayment : undefined} />
+                <RecordTable fit columns={PAYMENT_COLUMNS} rows={paymentRows} empty="No treatment payments yet." />
+              </>
+            ) : null}
+
             <SectionHeader title="Re-evaluation" onAdd={canEditChart ? () => openAdd('reevaluation') : undefined} />
             <RecordTable
               columns={[
@@ -684,6 +929,7 @@ export default function PatientDetailScreen({ navigation, route }) {
                 { key: 'plan', label: 'Plan', width: 180 },
               ]}
               rows={reevaluationRows}
+              onPressRow={canEditChart ? row => openEditRow('reevaluation', row) : undefined}
               empty="No re-evaluation recorded."
             />
 
@@ -696,6 +942,7 @@ export default function PatientDetailScreen({ navigation, route }) {
                 { key: 'remarks', label: 'Remarks', width: 160 },
               ]}
               rows={followUpRows}
+              onPressRow={canEditChart ? row => openEditRow('followUp', row) : undefined}
               empty="No follow up recorded."
             />
           </>
@@ -729,6 +976,7 @@ export default function PatientDetailScreen({ navigation, route }) {
                 { key: 'improvement', label: 'Improvement', width: 160 },
               ]}
               rows={sessionRows}
+              onPressRow={canAdd ? openSession : undefined}
               empty="No sessions yet."
             />
           </>
@@ -764,6 +1012,7 @@ export default function PatientDetailScreen({ navigation, route }) {
                 { key: 'note', label: 'Note', flex: 1.6 },
               ]}
               rows={notes.map(n => ({ id: n.id, date: n.date ? formatDate(n.date) : '—', note: n.text }))}
+              onPressRow={canEditChart ? openNote : undefined}
               empty="No notes yet."
             />
 
@@ -785,7 +1034,12 @@ export default function PatientDetailScreen({ navigation, route }) {
           </>
         ) : null}
 
-        <SectionHeader title="Patient personal info" />
+        <SectionHeader
+          title="Patient personal info"
+          onAdd={canEditPatient ? editPatient : undefined}
+          addIcon={Pencil}
+          addLabel="Edit"
+        />
         <RecordTable
           fit
           columns={FIELD_COLUMNS}
@@ -801,7 +1055,12 @@ export default function PatientDetailScreen({ navigation, route }) {
           ]}
         />
 
-        <SectionHeader title="Emergency contact" />
+        <SectionHeader
+          title="Emergency contact"
+          onAdd={canEditPatient ? editPatient : undefined}
+          addIcon={Pencil}
+          addLabel="Edit"
+        />
         <RecordTable
           fit
           columns={FIELD_COLUMNS}
@@ -820,23 +1079,30 @@ export default function PatientDetailScreen({ navigation, route }) {
         />
       </Screen>
 
-      <Modal visible={!!addKind} transparent animationType="fade" onRequestClose={() => setAddKind(null)}>
+      <Modal visible={!!addKind} transparent animationType="fade" onRequestClose={closeModal}>
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {addKind === 'treatment'
-                ? 'Add treatment'
-                : addKind === 'followUp'
-                  ? 'Add follow up'
-                  : addKind === 'reevaluation'
-                    ? 'Add re-evaluation'
-                    : addKind === 'medicalInfo'
-                      ? 'Allergies & medical history'
-                      : ASSESSMENT_FORMS[addKind]?.title || (addKind === 'note' ? 'Add note' : 'Add details')}
-            </Text>
-            {addKind === 'treatment' ? (
+            <Text style={styles.modalTitle}>{modalTitle()}</Text>
+            {addKind === 'payment' ? (
+              <>
+                <CustomTextInput
+                  label="Treatment"
+                  value={paymentDraft.treatment}
+                  onChangeText={value => setPaymentDraft(current => ({ ...current, treatment: value }))}
+                  placeholder="Treatment related to this payment"
+                  multiline
+                />
+                <CustomTextInput
+                  label="Amount"
+                  value={paymentDraft.amount}
+                  onChangeText={value => setPaymentDraft(current => ({ ...current, amount: value }))}
+                  placeholder="Amount in rupees"
+                  keyboardType="numeric"
+                />
+              </>
+            ) : addKind === 'treatment' ? (
               <ScrollView style={styles.modalScroll} keyboardShouldPersistTaps="handled">
                 <CustomDropdown
                   label="Goal"
@@ -977,13 +1243,35 @@ export default function PatientDetailScreen({ navigation, route }) {
                   />
                 ))}
               </ScrollView>
+            ) : addKind === 'document' ? (
+              <>
+                <CustomTextInput label="Name" value={draft} onChangeText={setDraft} placeholder="e.g. MRI report" />
+                {editingDocument?.isImage ? (
+                  <PrimaryButton
+                    title="View photo"
+                    variant="soft"
+                    size="sm"
+                    onPress={viewEditingDocument}
+                    style={styles.viewDocBtn}
+                  />
+                ) : null}
+              </>
             ) : (
               <CustomTextInput value={draft} onChangeText={setDraft} placeholder="Enter details" multiline />
             )}
             <View style={styles.modalActions}>
-              <PrimaryButton title="Cancel" variant="outline" onPress={() => setAddKind(null)} style={styles.modalBtn} />
+              <PrimaryButton title="Cancel" variant="outline" onPress={closeModal} style={styles.modalBtn} />
               <PrimaryButton title="Save" onPress={saveDraft} loading={saving} style={styles.modalBtn} />
             </View>
+            {editingId && DELETE_LABELS[addKind] ? (
+              <PrimaryButton
+                title="Delete"
+                variant="dangerOutline"
+                onPress={deleteEditing}
+                disabled={saving}
+                style={styles.deleteBtn}
+              />
+            ) : null}
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -1199,6 +1487,29 @@ const styles = StyleSheet.create({
   },
   blockGap: {
     marginTop: spacing.md,
+  },
+  collectBtn: {
+    marginTop: spacing.md,
+  },
+  chartError: {
+    marginTop: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.danger,
+  },
+  chartErrorText: {
+    ...typography.caption,
+    color: colors.danger,
+  },
+  deleteBtn: {
+    marginTop: spacing.sm,
+  },
+  viewDocBtn: {
+    alignSelf: 'flex-start',
+    marginBottom: spacing.sm,
+  },
+  chartRetry: {
+    marginTop: spacing.md,
+    alignSelf: 'flex-start',
   },
   dayHint: {
     ...typography.caption,

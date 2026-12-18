@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { FileText, ChevronRight, Plus } from 'lucide-react-native';
+import { FileText, ChevronRight, Plus, Receipt } from 'lucide-react-native';
 import {
   AppHeader,
   HeaderIconButton,
@@ -82,6 +82,20 @@ export default function AdminPrintoutsScreen({ navigation }) {
               <View style={styles.flex1}>
                 <Text style={styles.linkTitle}>Print history</Text>
                 <Text style={styles.linkSub}>Who printed what · reprints flagged</Text>
+              </View>
+              <ChevronRight size={18} color={colors.textMuted} />
+            </View>
+          </Card>
+        </Pressable>
+
+        <SectionHeader title="Reception Bills" />
+        <Pressable onPress={() => navigation.navigate(ROUTES.ADMIN_RECEPTION_BILLS)}>
+          <Card style={styles.linkCard}>
+            <View style={styles.linkRow}>
+              <Receipt size={20} color={colors.primary} />
+              <View style={styles.flex1}>
+                <Text style={styles.linkTitle}>Reception Bills</Text>
+                <Text style={styles.linkSub}>Every front-desk bill copy and print is tracked here</Text>
               </View>
               <ChevronRight size={18} color={colors.textMuted} />
             </View>

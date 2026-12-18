@@ -17,6 +17,7 @@ import {
   CalendarDays,
   Stethoscope,
   IdCard,
+  HeartPulse,
 } from 'lucide-react-native';
 import { AppHeader, Screen, Card, Avatar, SectionHeader } from '../../components';
 import useAuth from '../../hooks/useAuth';
@@ -83,7 +84,7 @@ export default function MoreScreen({ navigation }) {
       <AppHeader
         title="More"
         large
-        back={user.role === ROLES.DOCTOR}
+        back={user.role === ROLES.DOCTOR || user.role === ROLES.RECEPTIONIST}
         onBack={() => navigation.getParent()?.navigate(ROUTES.TAB_DASHBOARD)}
       />
       <Screen>
@@ -174,6 +175,12 @@ export default function MoreScreen({ navigation }) {
                 onPress={() => navigation.navigate(ROUTES.DOCTOR_LIST)}
               />
               <MenuItem
+                icon={HeartPulse}
+                label="Nurses"
+                sub="Nurse accounts · record vitals"
+                onPress={() => navigation.navigate(ROUTES.ADMIN_NURSES)}
+              />
+              <MenuItem
                 icon={Users}
                 label="Total patients"
                 sub="Admin patient overview"
@@ -188,7 +195,7 @@ export default function MoreScreen({ navigation }) {
               <MenuItem
                 icon={Printer}
                 label="Printouts"
-                sub="Template, print / reprint, history"
+                sub="Template, reception bills, print history"
                 onPress={() => navigation.navigate(ROUTES.ADMIN_PRINTOUTS)}
               />
               <MenuItem
